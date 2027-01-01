@@ -578,14 +578,9 @@ public final class ClaudeRunner
 			nestedSession = manager.resume(HARNESS_ID, resumedSession, deniesReading, session ->
 			{
 				manager.requireDeniedNotCopied(session, project, workspace, leftOut, namedReads, copiedLoginFiles);
-				// The repository can hold any login file, also one that the resume's caller names
-				List<Path> loginDenials = new ArrayList<>(login.deniedFiles());
-				loginDenials.addAll(login.folderLoginFiles());
-				loginDenials.addAll(login.findRelativeSecrets(session.directory().resolve("project")));
-				loginDenials.addAll(catDenials.loginFiles());
-				loginDenials.addAll(catDenials.requesterLoginFiles());
-				manager.requireDeniedNotInRepository(session, project, workspace, namedReads, loginDenials, environment,
-					ExecutableFiles.retrying(waiting));
+				List<Path> loginDenials = findLoginDenials(login, catDenials, session.directory().resolve("project"));
+				manager.requireDeniedNotInRepository(session, project, workspace, namedReads, loginDenials, confined,
+					environment, ExecutableFiles.retrying(waiting));
 			});
 		}
 		else
@@ -632,6 +627,12 @@ public final class ClaudeRunner
 			if (!resumes)
 			{
 				manager.recordRemovedAtStart(nestedSession, removedCopies);
+				// Claude Code's sandbox denies these whether or not a file is there, and the other login files only where they
+				// exist
+				List<Path> alwaysDenied = new ArrayList<>(deniedReads);
+				alwaysDenied.addAll(authentication.deniedFiles());
+				manager.recordDeniedAtStart(nestedSession, alwaysDenied,
+					findLoginDenials(authentication, catDenials, worktree), confined);
 				HarnessProjectRepository.initialize(project, worktree, nestedSession.directory(), environment, executables,
 					stubDirectory, secretCopies);
 			}
@@ -932,6 +933,29 @@ public final class ClaudeRunner
 		requireThat(session, "session").isNotNull();
 		requireThat(claudeFolder, "claudeFolder").isNotNull();
 		return new KeyFileRemoval(session, claudeFolder);
+	}
+
+	/**
+	 * Returns the login and key files that a launch of a nested session denies it reading, beside the files that the
+	 * launch's caller names. A resumed session's repository is searched for them, also for one that the caller names.
+	 *
+	 * @param login          the session's login
+	 * @param catDenials     the files that CAT denies the session itself
+	 * @param sessionProject the session's project folder
+	 * @return the files, in a list that holds one once for each reason that denies it
+	 * @throws SessionRefusedException if a key path that is relative to the project leads out of it to a file that does
+	 *                                 not hold its secret safely
+	 * @throws IOException             if a file cannot be read
+	 */
+	private static List<Path> findLoginDenials(ClaudeAuthentication login, CatDenials catDenials, Path sessionProject)
+		throws IOException
+	{
+		List<Path> denials = new ArrayList<>(login.deniedFiles());
+		denials.addAll(login.folderLoginFiles());
+		denials.addAll(login.findRelativeSecrets(sessionProject));
+		denials.addAll(catDenials.loginFiles());
+		denials.addAll(catDenials.requesterLoginFiles());
+		return denials;
 	}
 
 	/**

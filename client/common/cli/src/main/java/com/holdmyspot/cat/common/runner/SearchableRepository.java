@@ -18,12 +18,18 @@ import static java.nio.file.FileVisitResult.CONTINUE;
 import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
 
 /**
- * The checks that a session project's repository passes before Git reads it, so that Git reads only files below the
- * project's {@code .git} folder and can list everything that the repository holds. The session can write that folder,
- * so a repository that fails a check is not searched.
+ * The checks that a session project's repository passes before a search reads what it holds, so that Git reads only
+ * files below the project's {@code .git} folder and can list everything that the repository holds: the folder's entries
+ * are checked before Git reads the repository, and the names of its settings before any command that applies them. The
+ * session can write that folder, so a repository that fails a check is not searched.
  */
 final class SearchableRepository
 {
+	/**
+	 * The names of the configuration files that Git reads in the {@code .git} folder and in the folder of each linked
+	 * work tree.
+	 */
+	private static final List<String> CONFIGURATION_FILES = List.of("config", "config.worktree");
 	/**
 	 * The entries of a {@code .git} folder with which Git reads files outside the folder or lists only part of what the
 	 * repository holds: the folder of another repository that it shares, the object stores that it borrows from, the
@@ -75,6 +81,51 @@ final class SearchableRepository
 			gitFolders.add(".git/worktrees/" + linked.getFileName());
 		}
 		return gitFolders;
+	}
+
+	/**
+	 * Requires that no configuration file of the repository holds a setting with which Git reads other files or
+	 * interprets the repository differently: {@code include.*}, {@code includeIf.*} or {@code extensions.*}. CAT's setup
+	 * of a session project's repository writes none of them. Git reads only the names of the settings to check them.
+	 *
+	 * @param git        runs Git for the search
+	 * @param project    the session's project folder
+	 * @param gitFolders the Git folders that {@link #findGitFolders} found in the project
+	 * @throws SearchRefusal if a configuration file holds such a setting, or Git cannot list its settings
+	 * @throws IOException   if Git cannot be run
+	 */
+	static void requireOwnSettings(SearchGit git, Path project, List<String> gitFolders) throws IOException
+	{
+		for (String gitFolder : gitFolders)
+		{
+			for (String name : CONFIGURATION_FILES)
+			{
+				Path file = project.resolve(gitFolder).resolve(name).toAbsolutePath();
+				if (Files.notExists(file, NOFOLLOW_LINKS))
+					continue;
+				git.forEachSettingName(file, setting -> requireOwnSetting(file, setting));
+			}
+		}
+	}
+
+	/**
+	 * Requires that a setting does not take Git to other files or change how Git interprets the repository.
+	 *
+	 * @param file    the configuration file that holds the setting
+	 * @param setting the setting's name, with its section in lower case
+	 * @throws SearchRefusal if the setting does
+	 */
+	private static void requireOwnSetting(Path file, String setting) throws SearchRefusal
+	{
+		// An include would have Git read files outside the repository, and an extension can have it read less than the
+		// repository holds
+		boolean changesWhatGitReads = setting.startsWith("include.") || setting.startsWith("includeif.") ||
+			setting.startsWith("extensions.");
+		if (changesWhatGitReads)
+		{
+			throw new SearchRefusal(file + " holds an include or extension setting, with which Git can read other files or " +
+				"miss part of what the repository holds");
+		}
 	}
 
 	/**

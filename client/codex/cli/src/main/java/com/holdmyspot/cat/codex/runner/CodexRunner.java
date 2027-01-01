@@ -513,20 +513,28 @@ public final class CodexRunner
 		List<Path> deniedLoginFiles = copiedLoginFiles.stream().filter(file -> Files.exists(file, NOFOLLOW_LINKS)).
 			toList();
 		boolean deniesReading = LaunchDenials.deniesReading(deniedReads, catDenials, bound.asParentPolicy());
+		// Codex's unelevated Windows implementation cannot deny a read and refuses a configuration that denies one, and its
+		// elevated implementation fails the session's commands when a folder that holds their working folder is denied
+		CodexSystemFolder system = CodexSystemFolder.ofThisMachine(environment);
+		ReadDenials denials = ReadDenials.WHOLE_FOLDERS;
+		if (bound.sandboxed())
+			denials = CodexSessionSandbox.readDenials(Platform.current(), bound.sandboxSelection(), system);
+		boolean enforcesReads = bound.sandboxed() && denials != ReadDenials.NONE;
+		// The session's repository can hold any login file, also one that the caller names, so a resume searches it for
+		// those that the start did not deny
+		List<Path> loginDenials = new ArrayList<>(login.secretFiles());
+		loginDenials.addAll(login.folderLoginFiles());
+		loginDenials.addAll(catDenials.loginFiles());
+		loginDenials.addAll(catDenials.requesterLoginFiles());
 		NestedSession nestedSession;
 		boolean resumes = resumedSession != null;
 		if (resumes)
 		{
-			// The repository can hold any login file, also one that the resume's caller names
-			List<Path> loginDenials = new ArrayList<>(login.secretFiles());
-			loginDenials.addAll(login.folderLoginFiles());
-			loginDenials.addAll(catDenials.loginFiles());
-			loginDenials.addAll(catDenials.requesterLoginFiles());
 			nestedSession = manager.resume(HARNESS_ID, resumedSession, deniesReading, session ->
 			{
 				manager.requireDeniedNotCopied(session, project, workspace, leftOut, namedReads, deniedLoginFiles);
-				manager.requireDeniedNotInRepository(session, project, workspace, namedReads, loginDenials, environment,
-					ExecutableFiles.retrying(waiting));
+				manager.requireDeniedNotInRepository(session, project, workspace, namedReads, loginDenials, enforcesReads,
+					environment, ExecutableFiles.retrying(waiting));
 			});
 		}
 		else
@@ -573,6 +581,10 @@ public final class CodexRunner
 			if (!resumes)
 			{
 				manager.recordRemovedAtStart(nestedSession, removedCopies);
+				// Codex's sandbox denies only a file that exists
+				List<Path> startDenials = new ArrayList<>(namedReads);
+				startDenials.addAll(loginDenials);
+				manager.recordDeniedAtStart(nestedSession, List.of(), startDenials, enforcesReads);
 				HarnessProjectRepository.initialize(project, worktree, nestedSession.directory(), environment, executables,
 					stubDirectory, secretCopies);
 			}
@@ -589,16 +601,9 @@ public final class CodexRunner
 			login.writeKeyFile(codexFolder);
 			writeLoginRules(codexFolder);
 			Path isolatedConfiguration = configuration(codexFolder);
-			// Codex's unelevated Windows implementation cannot deny a read and refuses a configuration that denies one, and
-			// its elevated implementation fails the session's commands when a folder that holds their working folder is
-			// denied
-			CodexSystemFolder system = CodexSystemFolder.ofThisMachine(environment);
-			ReadDenials denials = ReadDenials.WHOLE_FOLDERS;
-			if (bound.sandboxed())
-				denials = CodexSessionSandbox.readDenials(Platform.current(), bound.sandboxSelection(), system);
 			HarnessDependencyCaches caches = HarnessDependencyCache.verify(environment);
 			// A session reads what it may write, so no write of the launch's reaches into what it is denied reading
-			if (bound.sandboxed() && denials != ReadDenials.NONE)
+			if (enforcesReads)
 			{
 				LaunchDenials launchDenials = LaunchDenials.of(deniedReads, catDenials, bound.asParentPolicy(),
 					nestedSession.directory().toAbsolutePath());

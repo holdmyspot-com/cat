@@ -2,10 +2,13 @@ package com.holdmyspot.cat.common.runner;
 
 import com.holdmyspot.cat.common.ExecutableFiles;
 import com.holdmyspot.cat.common.Platform;
+import com.holdmyspot.cat.common.TemporaryDirectories;
 
 import java.io.IOException;
 import java.nio.file.FileSystemException;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -18,19 +21,17 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
+import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
+
 /**
  * Searches the repository of a session's project for files that a resume denies the session reading. It looks for their
  * paths in every commit of the object store and every index, and for the content of the denied files among the objects
  * of the store. The session can write that repository, so the search runs no program that it names, reads only files
- * below its {@code .git} folder, and refuses a repository that it cannot read completely.
+ * below its {@code .git} folder, and refuses a repository that it cannot read completely. Git runs with an empty home
+ * that each search creates below {@code .cat/search-homes} in the user's home directory and deletes when it ends.
  */
 public final class SessionRepositorySearch
 {
-	/**
-	 * How long one search may take: far longer than listing a large repository takes, so that only a search that would
-	 * not end reaches it.
-	 */
-	public static final Duration TIME_LIMIT = Duration.ofMinutes(5);
 	/**
 	 * The most commits that one Git command lists, which keeps its command line within what every platform accepts.
 	 */
@@ -50,76 +51,147 @@ public final class SessionRepositorySearch
 	 */
 	private static final Pattern OBJECT_LINE = Pattern.compile(
 		"(?<type>commit|tree|blob|tag) (?<id>[0-9a-f]{40}|[0-9a-f]{64})");
+	/**
+	 * The folder below the user's home directory in which each search creates the home of its Git. It lies outside every
+	 * folder that CAT lets a sandboxed session write.
+	 */
+	private static final Path SEARCH_HOMES = Path.of(".cat/search-homes");
+	/**
+	 * The largest block of memory that the search's Git may allocate at once, in the form of Git's
+	 * {@code GIT_ALLOC_LIMIT}. A listing's commits, trees and paths are far smaller, and Git reads a large file in parts,
+	 * so only an object that the session made to exhaust memory reaches it.
+	 */
+	private static final String GIT_ALLOCATION_LIMIT = "512m";
 	private final Path project;
-	private final Path sessionFolder;
 	private final Map<String, String> parentEnvironment;
 	private final ExecutableFiles executables;
+	private final Platform platform;
 	/**
 	 * Indicates whether a denied place covers a path of the repository that differs from it in letter case, because the
 	 * platform's files do.
 	 */
 	private final boolean ignoresCase;
-	private final Duration timeLimit;
+	private final Clock clock;
+	private final Limits limits;
+	/**
+	 * The real paths that the session has been denied reading since its start, at and below which no file's content is
+	 * looked for.
+	 */
+	private final Collection<Path> deniedAtStart;
 
 	/**
 	 * Creates a search.
 	 *
 	 * @param project           the session's project folder
-	 * @param sessionFolder     the session's folder
 	 * @param parentEnvironment the environment of the process that resumes the session
 	 * @param executables       starts Git
-	 * @param platform          the platform whose comparison of file names the search uses: macOS and Windows ignore
-	 *                          letter case
-	 * @param timeLimit         how long one search may take
+	 * @param platform          the platform whose comparison of file names the search uses, which is letter case ignored
+	 *                          on macOS and Windows, and whose home variable names the user's home directory in
+	 *                          {@code parentEnvironment}
+	 * @param clock             tells the time by which the search must end
+	 * @param limits            how much one search may do
+	 * @param deniedAtStart     the real paths that the session has been denied reading since its start
+	 * @throws NullPointerException if any argument is null or {@code deniedAtStart} contains null
 	 */
-	public SessionRepositorySearch(Path project, Path sessionFolder, Map<String, String> parentEnvironment,
-		ExecutableFiles executables, Platform platform, Duration timeLimit)
+	public SessionRepositorySearch(Path project, Map<String, String> parentEnvironment, ExecutableFiles executables,
+		Platform platform, Clock clock, Limits limits, Collection<Path> deniedAtStart)
 	{
+		requireThat(project, "project").isNotNull();
+		requireThat(parentEnvironment, "parentEnvironment").isNotNull();
+		requireThat(executables, "executables").isNotNull();
+		requireThat(platform, "platform").isNotNull();
+		requireThat(clock, "clock").isNotNull();
+		requireThat(limits, "limits").isNotNull();
+
 		this.project = project;
-		this.sessionFolder = sessionFolder;
 		this.parentEnvironment = parentEnvironment;
 		this.executables = executables;
+		this.platform = platform;
 		this.ignoresCase = platform.isMacos() || platform.isWindows();
-		this.timeLimit = timeLimit;
+		this.clock = clock;
+		this.limits = limits;
+		this.deniedAtStart = List.copyOf(deniedAtStart);
 	}
 
 	/**
 	 * Finds which of the places, and which of the denied files' content, the repository holds. A commit counts whether
-	 * or not a ref or a reflog entry reaches it. With no place, nothing is searched.
+	 * or not a ref or a reflog entry reaches it. The search ends at the first file that it finds at a place, so the
+	 * result names only what it found up to then. With no place and no denied file, nothing is searched.
 	 *
-	 * @param places      paths in the repository to look for, with {@code /} between names; each covers the files below
-	 *                    it
-	 * @param deniedFiles the files and folders that the resume denies the session reading, whose content is looked for
-	 * @param withheld    places that the start withheld from the session
+	 * @param places      the places of the repository to look at
+	 * @param deniedFiles the files and folders that the resume denies the session reading and did not deny since its
+	 *                    start, whose content is looked for
+	 * @param withheld    places of the session's project that the start withheld from the session, whose files'
+	 *                    content is not looked for
 	 * @return what the repository holds
 	 * @throws IOException if the search cannot tell what the repository holds; its message holds nothing that Git
 	 *                     printed
 	 */
-	public Findings find(Collection<String> places, Collection<Path> deniedFiles, Collection<String> withheld)
+	public Findings find(Collection<Place> places, Collection<Path> deniedFiles, Collection<String> withheld)
 		throws IOException
 	{
 		Findings findings = new Findings(new LinkedHashSet<>(), new LinkedHashSet<>(), new LinkedHashSet<>());
-		if (places.isEmpty())
+		if (places.isEmpty() && deniedFiles.isEmpty())
 			return findings;
 
-		SearchDeadline deadline = new SearchDeadline(timeLimit);
+		SearchDeadline deadline = new SearchDeadline(clock, limits.time());
 		try
 		{
 			List<String> gitFolders = SearchableRepository.findGitFolders(project, deadline);
-			SearchGit git = new SearchGit(project, sessionFolder, parentEnvironment, executables, deadline);
-			for (String gitFolder : gitFolders)
+			Path searchHomes = Files.createDirectories(platform.homeDirectory(parentEnvironment).resolve(SEARCH_HOMES));
+			try (TemporaryDirectories scratch = new TemporaryDirectories())
 			{
-				requireReadableHistory(git, gitFolder);
-				findStaged(git, gitFolder, places, findings.staged());
+				Path searchHome = scratch.add(Files.createTempDirectory(searchHomes, "search-"));
+				SearchGit git = createGit(searchHome, deadline);
+				SearchableRepository.requireOwnSettings(git, project, gitFolders);
+				for (String gitFolder : gitFolders)
+					requireReadableHistory(git, gitFolder);
+				Map<String, Path> deniedById = DeniedBlobs.findIds(git, project, deniedFiles, withheld, deniedAtStart,
+					deadline);
+				findObjects(git, places, deniedById, findings);
+				// Git lists every entry of an index that it is given no path for
+				if (!places.isEmpty())
+				{
+					for (String gitFolder : gitFolders)
+						findStaged(git, gitFolder, places, findings.staged());
+				}
 			}
-			Map<String, Path> deniedById = DeniedBlobs.findIds(git, project, deniedFiles, withheld, deadline);
-			findObjects(git, places, deniedById, findings);
+		}
+		catch (SearchStop _)
+		{
+			return findings;
 		}
 		catch (FileSystemException e)
 		{
 			throw new SearchRefusal("CAT cannot access " + e.getFile(), e);
 		}
 		return findings;
+	}
+
+	/**
+	 * Creates the access to Git of one search, with a home that holds nothing and with an environment that keeps Git from
+	 * reading the system's, the user's and the session's configuration, which could have it write files.
+	 *
+	 * @param searchHome an empty folder of this search, outside every folder that a session can write
+	 * @param deadline   the time by which the search must end
+	 * @return the access
+	 * @throws IOException if the home or the empty configuration file cannot be created
+	 */
+	private SearchGit createGit(Path searchHome, SearchDeadline deadline) throws IOException
+	{
+		Path home = Files.createDirectory(searchHome.resolve("home"));
+		Path globalConfiguration = Files.createFile(searchHome.resolve("gitconfig"));
+		Map<String, String> environment = HarnessProjectRepository.environment(parentEnvironment, home);
+		environment.put("USERPROFILE", home.toString());
+		environment.put("XDG_CONFIG_HOME", home.toString());
+		environment.put("GIT_CONFIG_GLOBAL", globalConfiguration.toString());
+		environment.put("GIT_CEILING_DIRECTORIES", searchHome.toString());
+		// Git writes a trace to the file that these variables, or else its configuration, name
+		environment.put("GIT_TRACE2", "0");
+		environment.put("GIT_TRACE2_EVENT", "0");
+		environment.put("GIT_TRACE2_PERF", "0");
+		environment.put("GIT_ALLOC_LIMIT", GIT_ALLOCATION_LIMIT);
+		return new SearchGit(project, home, environment, executables, deadline, limits.entries());
 	}
 
 	/**
@@ -156,10 +228,10 @@ public final class SessionRepositorySearch
 	 * @param git       runs Git on the project
 	 * @param gitFolder the Git folder whose index is listed
 	 * @param places    the places to list
-	 * @param staged    receives each regular file under each place that covers it
-	 * @throws IOException if the index cannot be listed
+	 * @param staged    receives the first regular file, under each place that covers it
+	 * @throws IOException if the index cannot be listed, or it holds a file at a place
 	 */
-	private void findStaged(SearchGit git, String gitFolder, Collection<String> places, Set<HeldEntry> staged)
+	private void findStaged(SearchGit git, String gitFolder, Collection<Place> places, Set<HeldEntry> staged)
 		throws IOException
 	{
 		List<String> arguments = new ArrayList<>(List.of("--git-dir=" + gitFolder, "--work-tree=.", "ls-files", "--stage",
@@ -182,9 +254,9 @@ public final class SessionRepositorySearch
 	 * @param places     the places to list
 	 * @param deniedById the denied path by the ID of each blob that it holds
 	 * @param findings   receives what the store holds
-	 * @throws IOException if the objects cannot be listed
+	 * @throws IOException if the objects cannot be listed, or a commit holds a file at a place
 	 */
-	private void findObjects(SearchGit git, Collection<String> places, Map<String, Path> deniedById, Findings findings)
+	private void findObjects(SearchGit git, Collection<Place> places, Map<String, Path> deniedById, Findings findings)
 		throws IOException
 	{
 		List<String> commits = new ArrayList<>(COMMITS_PER_COMMAND);
@@ -197,7 +269,7 @@ public final class SessionRepositorySearch
 			Path denied = deniedById.get(object.group("id"));
 			if (type.equals("blob") && denied != null)
 				findings.stored().add(denied);
-			if (type.equals("commit"))
+			if (type.equals("commit") && !places.isEmpty())
 			{
 				commits.add(object.group("id"));
 				if (commits.size() == COMMITS_PER_COMMAND)
@@ -218,10 +290,10 @@ public final class SessionRepositorySearch
 	 * @param git       runs Git on the project
 	 * @param commits   the IDs of the commits
 	 * @param places    the places to list
-	 * @param committed receives each regular file under each place that covers it
-	 * @throws IOException if the commits cannot be listed
+	 * @param committed receives the first regular file, under each place that covers it
+	 * @throws IOException if the commits cannot be listed, or one holds a file at a place
 	 */
-	private void findChanges(SearchGit git, List<String> commits, Collection<String> places, Set<HeldEntry> committed)
+	private void findChanges(SearchGit git, List<String> commits, Collection<Place> places, Set<HeldEntry> committed)
 		throws IOException
 	{
 		// The options keep the repository's configuration from having Git follow renames, rewrite authors, or read a file
@@ -257,37 +329,44 @@ public final class SessionRepositorySearch
 	 * @param arguments the command, which receives the places as its paths
 	 * @param places    the places
 	 */
-	private void appendPlaces(List<String> arguments, Collection<String> places)
+	private void appendPlaces(List<String> arguments, Collection<Place> places)
 	{
 		String magic = ":(top,literal)";
 		if (ignoresCase)
 			magic = ":(top,literal,icase)";
 		arguments.add("--");
-		for (String place : places)
-			arguments.add(magic + place);
+		for (Place place : places)
+			arguments.add(magic + place.path());
 	}
 
 	/**
-	 * Records a listed entry that is a regular file.
+	 * Records a listed entry that is a regular file and ends the search at the first one that a place does not withhold.
 	 *
-	 * @param entries   receives the entry under each place that covers it
+	 * @param entries   receives that entry under each place that covers it and does not withhold it
 	 * @param mode      the entry's mode
 	 * @param file      the entry's path
 	 * @param gitFolder the Git folder that listed it
 	 * @param places    the places that were searched
 	 * @throws SearchRefusal if no place covers the entry
+	 * @throws SearchStop    if a place that covers the entry does not withhold it
 	 */
 	private void addRegularFile(Set<HeldEntry> entries, String mode, String file, String gitFolder,
-		Collection<String> places) throws SearchRefusal
+		Collection<Place> places) throws SearchRefusal, SearchStop
 	{
-		List<String> matching = places.stream().filter(place -> covers(place, file)).toList();
+		List<Place> matching = places.stream().filter(place -> covers(place.path(), file)).toList();
 		if (matching.isEmpty())
 			throw refuseUnlisted(gitFolder);
-		if (mode.startsWith("100"))
+		if (!mode.startsWith("100"))
+			return;
+		for (Place place : matching)
 		{
-			for (String place : matching)
-				entries.add(new HeldEntry(place, file));
+			boolean isWithheld = place.withheld().stream().anyMatch(start -> isAtOrBelow(file, start));
+			if (!isWithheld)
+				entries.add(new HeldEntry(place.denied(), file));
 		}
+		// One such file refuses the resume, so the search reads and keeps no more of what the repository holds
+		if (!entries.isEmpty())
+			throw new SearchStop();
 	}
 
 	/**
@@ -316,17 +395,74 @@ public final class SessionRepositorySearch
 	}
 
 	/**
+	 * A place of the repository at which a file is one that the resume denies.
+	 *
+	 * @param path     the path in the repository, with {@code /} between names, which covers the files below it
+	 * @param denied   the denied path that the place stands for, as the resume names it
+	 * @param withheld the paths in the repository at and below which the start withheld the files from the session,
+	 *                 compared with letter case
+	 */
+	public record Place(String path, Path denied, List<String> withheld)
+	{
+		/**
+		 * Creates a place.
+		 *
+		 * @param path     the path in the repository, with {@code /} between names, which covers the files below it
+		 * @param denied   the denied path that the place stands for, as the resume names it
+		 * @param withheld the paths in the repository at and below which the start withheld the files from the session,
+		 *                 compared with letter case
+		 * @throws NullPointerException     if any argument is null or {@code withheld} contains null
+		 * @throws IllegalArgumentException if {@code path} is blank
+		 */
+		public Place
+		{
+			requireThat(path, "path").isNotBlank();
+			requireThat(denied, "denied").isNotNull();
+			withheld = List.copyOf(withheld);
+		}
+	}
+
+	/**
+	 * How much one search may do before it is refused.
+	 *
+	 * @param time    how long the search may take
+	 * @param entries the most entries that the search reads from what Git lists
+	 */
+	public record Limits(Duration time, int entries)
+	{
+		/**
+		 * The limits of a resume's search: far more than searching a large repository takes, so that only a search that
+		 * would not end reaches them.
+		 */
+		public static final Limits DEFAULT = new Limits(Duration.ofMinutes(5), 10_000_000);
+
+		/**
+		 * Creates limits.
+		 *
+		 * @param time    how long the search may take
+		 * @param entries the most entries that the search reads from what Git lists
+		 * @throws NullPointerException     if {@code time} is null
+		 * @throws IllegalArgumentException if {@code time} or {@code entries} are not positive
+		 */
+		public Limits
+		{
+			requireThat(time, "time").isGreaterThan(Duration.ZERO);
+			requireThat(entries, "entries").isPositive();
+		}
+	}
+
+	/**
 	 * A regular file that the repository holds at a place.
 	 *
-	 * @param place the searched place
-	 * @param file  the file's path
+	 * @param denied the denied path that the place stands for
+	 * @param file   the file's path in the repository
 	 */
-	public record HeldEntry(String place, String file)
+	public record HeldEntry(Path denied, String file)
 	{
 	}
 
 	/**
-	 * What the repository holds.
+	 * What the search found in the repository before it ended.
 	 *
 	 * @param committed files that a commit holds
 	 * @param staged    files that an index holds

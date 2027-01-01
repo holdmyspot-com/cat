@@ -180,7 +180,21 @@ public final class HarnessProjectRepository
 	{
 		Path gitHome = sessionFolder.resolve("git-home");
 		Files.createDirectories(gitHome);
-		return new Git(repository, environment(parentEnvironment, gitHome), builder ->
+		return git(repository, environment(parentEnvironment, gitHome), launcher);
+	}
+
+	/**
+	 * Returns access to a repository that runs Git with a given environment and without the programs that the repository
+	 * names.
+	 *
+	 * @param repository  the folder that Git runs in
+	 * @param environment the environment of each Git process, whose {@code PATH} locates Git
+	 * @param launcher    starts each Git process
+	 * @return the access
+	 */
+	static Git git(Path repository, Map<String, String> environment, ExecutableFiles.ProcessLauncher launcher)
+	{
+		return new Git(repository, environment, builder ->
 		{
 			// ProcessBuilder would search this process's PATH for the program, not the PATH that Git runs with
 			List<String> command = builder.command();

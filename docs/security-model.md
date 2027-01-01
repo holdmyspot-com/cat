@@ -1281,31 +1281,47 @@ session.
 	start committed it, `git show HEAD:later.key` would print it. The refusal names the denied path and says to start a
 	new session.
 
-	CAT searches the repository only when the resume denies a path in the project, the workspace or the session's project
-	that the start did not withhold there. A resume that newly denies only paths elsewhere, such as a key file in your
-	home folder, is not searched. The search looks in these places:
+	The session's start records what it denies the session reading, and a resume searches the repository only for what
+	it denies beyond that: a denied file that no recorded path covers, wherever the file lies, also outside the project
+	and workspace. A resume that denies nothing new is not searched.
+
+	The start does not deny every path at which nothing is yet. Codex's sandbox denies only files that exist, and for a
+	Claude Code session CAT does not deny a login file that does not exist in a folder where Claude Code keeps a login. A
+	resume treats such a path as newly denied once a file is there, so it searches for a login that someone first stored
+	after the session started. The start's record counts for nothing when the start left the denied files readable, as an
+	unsandboxed start does, and the resume does not, or when the record is missing or cannot be read.
+
+	The search looks in these places, and ends at the first file that it finds at a denied path's place:
 	- every commit that the repository's object store holds, whether or not a branch, another ref or a reflog entry
-		reaches it, for a file at the denied path's place;
-	- the index of the repository and of each linked worktree that it records, for a staged file at that place;
-	- the whole object store, for the content that each denied file has at the time of the resume, under any name. A file
-		that holds the same content for another reason, such as a one-line file that the project also commits elsewhere,
-		therefore refuses the resume too.
+		reaches it, for a file at the place that a newly denied path has in the project, the workspace or the session's
+		project;
+	- the index of the repository and of each linked worktree that it records, for a staged file at such a place;
+	- the whole object store, for the content that each newly denied file has at the time of the resume, under any name.
+		A file that holds the same content for another reason, such as a one-line file that the project also commits
+		elsewhere, therefore refuses the resume too.
 
 	On macOS and Windows, a denied place also covers names that differ from it only in the case of ASCII letters. A file
 	does not count when the session's start never copied it, or removed its copy from the session's project, whatever the
-	session has since committed or staged at that place. A copy that the start kept in the session's project counts, also
-	when the first commit leaves it out.
+	session has since committed or staged at that place. In the session's project, a place that the copy of the project
+	or of the workspace left out still counts when the other copy put a file there. A copy that the start kept in the
+	session's project counts, also when the first commit leaves it out.
 
 	CAT refuses such a resume when it cannot tell what the repository holds, names what failed, and says that the session
-	can be resumed once that is repaired. This happens when:
+	can be resumed once that is repaired. The refusal names a denied path only as the launch or the settings name it,
+	never an entry below a denied folder. This happens when:
+	- a newly denied file, or one below a newly denied folder, cannot be read or hashed;
 	- anything below the session project's `.git` folder cannot be read, or is a link, a Windows junction or a special
 		file, such as a named pipe;
 	- `.git` holds a `commondir` file, `objects/info/alternates`, a `shallow` file, `info/grafts` or a `modules` folder,
 		with which Git reads files outside `.git` or can miss part of what the repository holds;
+	- a `config` or `config.worktree` file of the repository or of a linked worktree holds an `include`, `includeIf` or
+		`extensions` setting, none of which CAT writes;
 	- the folder of a linked worktree has no `commondir` file that leads to this `.git`, or `.git` records more than 100
 		worktrees;
 	- Git cannot read the history, an index or an object;
-	- the search takes more than 5 minutes.
+	- CAT cannot create the search's empty Git home below `.cat/search-homes` in your home directory, which keeps every
+		Git configuration outside the repository from applying;
+	- the search takes more than 5 minutes, or Git lists more than 10 million entries.
 
 	A resume goes ahead when the copies do not hold the denied path and the search finds neither a file at its place nor
 	its content. The search does not find:
@@ -1313,7 +1329,14 @@ session.
 		when Git stored the content with other bytes than the file has, such as with converted line endings;
 	- content that a denied folder reaches only through a link to another folder, unless a commit or index lists it at a
 		place below the denied folder;
+	- a file that the session committed during an earlier resume that let it read the file, when the session's start
+		denied the file, or when no file was at its path at the start and none is there now;
 	- what the session holds outside its repository, such as in its conversation.
+
+	The search relies on records and on the copy of the project as the session received it, which the session's own
+	folder holds. A requested session's folder lies in a slot that the asking session can write, so an asking session can
+	change the records in `control` that name what the start denied and left out, and with them what the search looks
+	for. This limit stays while requested sessions' folders lie where a sandboxed asking session can write.
 - A link in the new session's project that leads to a denied path, or to something inside one, gets no permission. A
 	link to a folder that holds a denied path keeps its permission, and that path stays unreadable.
 - Read-only evidence that is a denied path, or lies inside one, gets no permission, as with `--read-only-evidence` on a

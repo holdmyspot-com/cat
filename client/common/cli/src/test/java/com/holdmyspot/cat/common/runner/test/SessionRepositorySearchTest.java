@@ -2,36 +2,48 @@ package com.holdmyspot.cat.common.runner.test;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 import static java.nio.charset.StandardCharsets.UTF_8;
+import static java.nio.file.StandardOpenOption.APPEND;
+import static java.nio.file.StandardOpenOption.CREATE;
 import static org.testng.Assert.expectThrows;
 
 import com.holdmyspot.cat.common.ExecutableFiles;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.fakes.test.GitWorkTrees;
+import com.holdmyspot.cat.common.fakes.test.GitWorkTrees.Holding;
+import com.holdmyspot.cat.common.fakes.test.ManualClock;
 import com.holdmyspot.cat.common.fakes.test.TestJvmScope;
 import com.holdmyspot.cat.common.fakes.test.Yielding;
 import com.holdmyspot.cat.common.git.Git;
 import com.holdmyspot.cat.common.runner.SessionRepositorySearch;
 import com.holdmyspot.cat.common.runner.SessionRepositorySearch.Findings;
 import com.holdmyspot.cat.common.runner.SessionRepositorySearch.HeldEntry;
+import com.holdmyspot.cat.common.runner.SessionRepositorySearch.Limits;
+import com.holdmyspot.cat.common.runner.SessionRepositorySearch.Place;
 import com.holdmyspot.cat.common.secrets.ExecutableFilesSecrets;
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InterruptedIOException;
 import java.io.OutputStream;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermission;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.function.Function;
+import java.util.stream.Stream;
 import org.testng.SkipException;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
@@ -120,7 +132,7 @@ public final class SessionRepositorySearchTest
 			SessionRepositorySearch search = search(root, scripted(commands, _ -> new ScriptedGit(0, "")),
 				Platform.current());
 			IOException refusal = expectThrows(IOException.class, () ->
-				search.find(List.of("key"), List.of(), List.of()));
+				search.find(List.of(place("key")), List.of(), List.of()));
 
 			requireThat(refusal.getMessage(), "message").contains(Path.of(entry).toString());
 			requireThat(commands, "commands").isEmpty();
@@ -154,7 +166,7 @@ public final class SessionRepositorySearchTest
 			SessionRepositorySearch search = search(root, scripted(commands, _ -> new ScriptedGit(0, "")),
 				Platform.current());
 			IOException refusal = expectThrows(IOException.class, () ->
-				search.find(List.of("key"), List.of(), List.of()));
+				search.find(List.of(place("key")), List.of(), List.of()));
 
 			requireThat(refusal.getMessage(), "message").contains(head.toString());
 			requireThat(commands, "commands").isEmpty();
@@ -181,13 +193,13 @@ public final class SessionRepositorySearchTest
 			SessionRepositorySearch search = search(root, scripted(commands, _ -> new ScriptedGit(0, "")),
 				Platform.current());
 
-			Findings findings = search.find(List.of("key"), List.of(), List.of());
+			Findings findings = search.find(List.of(place("key")), List.of(), List.of());
 
 			requireThat(findings.committed(), "committed").isEmpty();
 			write(repository.resolve("worktrees/linked100/commondir"), "../..\n");
 			commands.clear();
 			IOException refusal = expectThrows(IOException.class, () ->
-				search.find(List.of("key"), List.of(), List.of()));
+				search.find(List.of(place("key")), List.of(), List.of()));
 			requireThat(refusal.getMessage(), "message").contains("100");
 			requireThat(commands, "commands").isEmpty();
 		}
@@ -215,12 +227,11 @@ public final class SessionRepositorySearchTest
 					started.add(process);
 					return process;
 				});
-			SessionRepositorySearch search = new SessionRepositorySearch(root.resolve("project"),
-				root.resolve("session"), Map.of("PATH", System.getenv("PATH")), executables, Platform.current(),
-				Duration.ofSeconds(1));
+			SessionRepositorySearch search = search(root, executables, Platform.current(), Clock.systemUTC(),
+				new Limits(Duration.ofSeconds(1), Limits.DEFAULT.entries()));
 
 			IOException refusal = expectThrows(IOException.class, () ->
-				search.find(List.of("key"), List.of(), List.of()));
+				search.find(List.of(place("key")), List.of(), List.of()));
 
 			requireThat(refusal.getMessage(), "message").contains("longer than 1 second");
 			requireThat(started.size(), "startedProcesses").isEqualTo(1);
@@ -254,7 +265,7 @@ public final class SessionRepositorySearchTest
 				return new ScriptedGit(0, "");
 			}), Platform.current());
 
-			search.find(List.of("key"), List.of(), List.of());
+			search.find(List.of(place("key")), List.of(), List.of());
 
 			for (List<String> command : commands)
 				requireThat(command, "command").contains("--git-dir=.git");
@@ -306,7 +317,7 @@ public final class SessionRepositorySearchTest
 			}), Platform.current());
 
 			IOException refusal = expectThrows(IOException.class, () ->
-				search.find(List.of("key"), List.of(), List.of()));
+				search.find(List.of(place("key")), List.of(), List.of()));
 
 			requireThat(refusal.getMessage(), "message").contains(expected);
 			for (Throwable link = refusal; link != null; link = link.getCause())
@@ -335,10 +346,10 @@ public final class SessionRepositorySearchTest
 			Files.delete(project.resolve(".git/ORIG_HEAD"));
 
 			Findings findings = search(root, Yielding.executableFiles(), Platform.current()).
-				find(List.of("keys/later.key"), List.of(), List.of());
+				find(List.of(place("keys/later.key")), List.of(), List.of());
 
 			requireThat(findings.committed(), "committed").
-				isEqualTo(Set.of(new HeldEntry("keys/later.key", "keys/later.key")));
+				isEqualTo(Set.of(new HeldEntry(Path.of("keys/later.key"), "keys/later.key")));
 		}
 	}
 
@@ -362,7 +373,7 @@ public final class SessionRepositorySearchTest
 			new Git(project).run("hash-object", "-w", "--", "notes.txt");
 
 			Findings findings = search(root, Yielding.executableFiles(), Platform.current()).
-				find(List.of("keys/later.key"), List.of(denied, other), List.of());
+				find(List.of(place("keys/later.key")), List.of(denied, other), List.of());
 
 			requireThat(findings.stored(), "stored").isEqualTo(Set.of(denied));
 		}
@@ -387,7 +398,7 @@ public final class SessionRepositorySearchTest
 			SessionRepositorySearch search = search(root, Yielding.executableFiles(), Platform.current());
 
 			IOException refusal = expectThrows(IOException.class, () ->
-				search.find(List.of("keys/later.key"), List.of(denied), List.of()));
+				search.find(List.of(place("keys/later.key")), List.of(denied), List.of()));
 
 			requireThat(refusal.getMessage(), "message").contains("cannot read " + denied);
 		}
@@ -413,62 +424,382 @@ public final class SessionRepositorySearchTest
 			git.run("config", "diff.orderFile", root.resolve("absent").toString());
 
 			Findings findings = search(root, Yielding.executableFiles(), Platform.current()).
-				find(List.of("keys/later.key"), List.of(), List.of());
+				find(List.of(place("keys/later.key")), List.of(), List.of());
 
 			requireThat(findings.committed(), "committed").
-				isEqualTo(Set.of(new HeldEntry("keys/later.key", "keys/later.key")));
+				isEqualTo(Set.of(new HeldEntry(Path.of("keys/later.key"), "keys/later.key")));
 		}
 	}
 
 	/**
 	 * Lists how each platform compares the name of a denied place with the names that the repository holds.
 	 *
-	 * @return the platform and whether it ignores case
+	 * @return the platform, whether it ignores case, and where the repository holds the file
 	 */
 	@DataProvider(name = "caseComparisons")
 	public Object[][] caseComparisons()
 	{
 		return new Object[][]
 		{
-			{Platform.LINUX_X64, false},
-			{Platform.MACOS_X64, true},
-			{Platform.WINDOWS_X64, true}
+			{Platform.LINUX_X64, false, Holding.INDEX},
+			{Platform.LINUX_X64, false, Holding.EARLIER_COMMIT},
+			{Platform.MACOS_X64, true, Holding.INDEX},
+			{Platform.MACOS_X64, true, Holding.EARLIER_COMMIT},
+			{Platform.WINDOWS_X64, true, Holding.INDEX},
+			{Platform.WINDOWS_X64, true, Holding.EARLIER_COMMIT}
 		};
 	}
 
 	/**
 	 * Verifies that macOS and Windows find a committed and a staged file whose name differs from the denied place only
-	 * in letter case, that Linux does not, and that every platform compares a withheld place exactly.
+	 * in letter case, and that Linux does not.
 	 *
 	 * @param platform    the platform whose comparison the search uses
 	 * @param ignoresCase whether that platform's files ignore case
+	 * @param holding     where the repository holds the file
 	 * @throws IOException if the fixture cannot be created
 	 */
 	@Test(dataProvider = "caseComparisons")
-	public void comparesNamesAsPlatformDoes(Platform platform, boolean ignoresCase) throws IOException
+	public void comparesNamesAsPlatformDoes(Platform platform, boolean ignoresCase, Holding holding) throws IOException
 	{
 		try (TemporaryDirectories scope = new TemporaryDirectories();
 			TestJvmScope jvm = new TestJvmScope())
 		{
 			Path root = scope.add(Files.createTempDirectory(jvm.temporaryDirectory(), "search-case-"));
 			Path project = repositoryWithCommit(root);
-			Git git = new Git(project);
 			write(project.resolve("Keys/Later.key"), SECRET);
-			commit(git, "Keys/Later.key");
+			GitWorkTrees.hold(project, "Keys/Later.key", holding);
 			Set<HeldEntry> expected = Set.of();
 			if (ignoresCase)
-				expected = Set.of(new HeldEntry("keys/later.key", "Keys/Later.key"));
+				expected = Set.of(new HeldEntry(Path.of("keys/later.key"), "Keys/Later.key"));
 
 			Findings findings = search(root, Yielding.executableFiles(), platform).
-				find(List.of("keys/later.key"), List.of(), List.of());
+				find(List.of(place("keys/later.key")), List.of(), List.of());
 
-			requireThat(findings.committed(), "committed").isEqualTo(expected);
-			requireThat(findings.staged(), "staged").isEqualTo(expected);
+			Set<HeldEntry> found = findings.committed();
+			if (holding == Holding.INDEX)
+				found = findings.staged();
+			requireThat(found, "found").isEqualTo(expected);
 		}
 	}
 
 	/**
-	 * Creates a search of the project in a folder, with a short enough time limit for a test.
+	 * Verifies that macOS and Windows compare a withheld place with letter case: a committed file whose name differs
+	 * from the withheld place only in case is not one that the start withheld, so it is found.
+	 *
+	 * @param platform the platform whose comparison the search uses
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test(dataProvider = "caseIgnoringPlatforms")
+	public void findsCaseVariantOfWithheldPlace(Platform platform) throws IOException
+	{
+		try (TemporaryDirectories scope = new TemporaryDirectories();
+			TestJvmScope jvm = new TestJvmScope())
+		{
+			Path root = scope.add(Files.createTempDirectory(jvm.temporaryDirectory(), "search-withheld-case-"));
+			Path project = repositoryWithCommit(root);
+			write(project.resolve("notes/KEY"), SECRET);
+			commit(new Git(project), "notes/KEY");
+
+			Findings findings = search(root, Yielding.executableFiles(), platform).
+				find(List.of(new Place("notes", Path.of("notes"), List.of("notes/key"))), List.of(), List.of());
+
+			requireThat(findings.committed(), "committed").
+				isEqualTo(Set.of(new HeldEntry(Path.of("notes"), "notes/KEY")));
+		}
+	}
+
+	/**
+	 * Lists the platforms whose files ignore letter case.
+	 *
+	 * @return the platforms
+	 */
+	@DataProvider(name = "caseIgnoringPlatforms")
+	public Object[][] caseIgnoringPlatforms()
+	{
+		return new Object[][]
+		{
+			{Platform.MACOS_X64},
+			{Platform.WINDOWS_X64}
+		};
+	}
+
+	/**
+	 * Verifies that a search runs no trace that a Git configuration in the session's Git home asks for.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void ignoresSessionGitHome() throws IOException
+	{
+		try (TemporaryDirectories scope = new TemporaryDirectories();
+			TestJvmScope jvm = new TestJvmScope())
+		{
+			Path root = scope.add(Files.createTempDirectory(jvm.temporaryDirectory(), "search-home-"));
+			repositoryWithCommit(root);
+			Path trace = root.resolve("trace.log");
+			write(root.resolve("session/git-home/.gitconfig"),
+				"[trace2]\n\tnormalTarget = " + trace.toString().replace('\\', '/') + "\n");
+
+			search(root, Yielding.executableFiles(), Platform.current()).
+				find(List.of(place("keys/later.key")), List.of(), List.of());
+
+			requireThat(Files.exists(trace), "traceExists").isFalse();
+		}
+	}
+
+	/**
+	 * Verifies that each Git command of a search runs with an empty home outside the session, an empty global
+	 * configuration file, tracing turned off and a limit on what Git allocates, and that the home is removed when the
+	 * search ends.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void runsGitWithPrivateHome() throws IOException
+	{
+		try (TemporaryDirectories scope = new TemporaryDirectories();
+			TestJvmScope jvm = new TestJvmScope())
+		{
+			Path root = scope.add(Files.createTempDirectory(jvm.temporaryDirectory(), "search-environment-"));
+			Files.createDirectories(root.resolve("project/.git"));
+			List<GitStart> starts = new ArrayList<>();
+			ExecutableFiles executables = ExecutableFilesSecrets.getExecutableFilesAccess().create(Thread::yield,
+				Clock.systemUTC(), builder ->
+				{
+					starts.add(GitStart.of(builder.environment()));
+					return new ScriptedGit(0, "");
+				});
+
+			search(root, executables, Platform.current()).find(List.of(place("key")), List.of(), List.of());
+
+			requireThat(starts, "starts").isNotEmpty();
+			for (GitStart start : starts)
+			{
+				Map<String, String> environment = start.environment();
+				Path home = Path.of(environment.get("HOME"));
+				requireThat(start.homeEntries(), "homeEntries").isEmpty();
+				requireThat(home.startsWith(root.resolve("session")), "homeInSession").isFalse();
+				requireThat(home.startsWith(root.resolve("project")), "homeInProject").isFalse();
+				requireThat(start.globalConfigurationSize(), "globalConfigurationSize").isEqualTo(0L);
+				requireThat(environment.get("GIT_TRACE2"), "trace").isEqualTo("0");
+				requireThat(environment.get("GIT_TRACE2_EVENT"), "traceEvent").isEqualTo("0");
+				requireThat(environment.get("GIT_TRACE2_PERF"), "tracePerformance").isEqualTo("0");
+				requireThat(environment.get("GIT_ALLOC_LIMIT"), "allocationLimit").isNotNull();
+				requireThat(Files.exists(home), "homeRemains").isFalse();
+			}
+		}
+	}
+
+	/**
+	 * Lists Git configuration files that hold a setting with which Git reads another file or reads the repository
+	 * another way.
+	 *
+	 * @return the file relative to {@code .git}, and its added content
+	 */
+	@DataProvider(name = "includingConfigurations")
+	public Object[][] includingConfigurations()
+	{
+		return new Object[][]
+		{
+			{"config", "[include]\n\tpath = other\n"},
+			{"config", "[includeIf \"gitdir:/elsewhere\"]\n\tpath = other\n"},
+			{"config", "[extensions]\n\tworktreeConfig = true\n"},
+			{"config.worktree", "[include]\n\tpath = other\n"},
+			{"worktrees/linked/config.worktree", "[include]\n\tpath = other\n"}
+		};
+	}
+
+	/**
+	 * Verifies that a repository whose configuration includes another file or sets an extension is refused, naming the
+	 * file, before Git reads the repository.
+	 *
+	 * @param file    the configuration file, relative to {@code .git}
+	 * @param content what the file gains
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test(dataProvider = "includingConfigurations")
+	public void refusesIncludingConfiguration(String file, String content) throws IOException
+	{
+		try (TemporaryDirectories scope = new TemporaryDirectories();
+			TestJvmScope jvm = new TestJvmScope())
+		{
+			Path root = scope.add(Files.createTempDirectory(jvm.temporaryDirectory(), "search-include-"));
+			Path project = repositoryWithCommit(root);
+			GitWorkTrees.addLinkedWorkTree(project, root.resolve("linked"));
+			Path configuration = project.resolve(".git").resolve(file);
+			Files.writeString(configuration, content, UTF_8, CREATE, APPEND);
+			List<List<String>> commands = new ArrayList<>();
+			ExecutableFiles executables = ExecutableFilesSecrets.getExecutableFilesAccess().create(Thread::yield,
+				Clock.systemUTC(), builder ->
+				{
+					commands.add(List.copyOf(builder.command()));
+					return builder.start();
+				});
+			SessionRepositorySearch search = search(root, executables, Platform.current());
+
+			IOException refusal = expectThrows(IOException.class, () ->
+				search.find(List.of(place("key")), List.of(), List.of()));
+
+			requireThat(refusal.getMessage(), "message").contains(configuration.toString()).
+				contains("include or extension");
+			for (List<String> command : commands)
+				requireThat(command, "command").contains("config");
+		}
+	}
+
+	/**
+	 * Verifies that the search stops at the first entry that refuses the resume, so that what Git lists after it is not
+	 * read. The scripted listing holds the denied file and then output that no search can read.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void stopsAtFirstRefusingEntry() throws IOException
+	{
+		try (TemporaryDirectories scope = new TemporaryDirectories();
+			TestJvmScope jvm = new TestJvmScope())
+		{
+			Path root = scope.add(Files.createTempDirectory(jvm.temporaryDirectory(), "search-stop-"));
+			Files.createDirectories(root.resolve("project/.git"));
+			// "git log --raw -z" writes a header and then the path of each change, each ending with a NUL byte
+			String change = ":000000 100644 " + "0".repeat(40) + " " + "1".repeat(40) + " A\0keys/later.key\0";
+			SessionRepositorySearch search = search(root, scripted(new ArrayList<>(), command ->
+			{
+				if (command.contains("cat-file"))
+					return new ScriptedGit(0, "commit " + "1".repeat(40) + "\n");
+				if (command.contains("log"))
+					return new ScriptedGit(0, change + "unreadable\0");
+				return new ScriptedGit(0, "");
+			}), Platform.current());
+
+			Findings findings = search.find(List.of(place("keys/later.key")), List.of(), List.of());
+
+			requireThat(findings.committed(), "committed").
+				isEqualTo(Set.of(new HeldEntry(Path.of("keys/later.key"), "keys/later.key")));
+		}
+	}
+
+	/**
+	 * Verifies that a search is refused when Git lists more entries than the limit, also when each of them is withheld.
+	 * A few trees that reuse each other make one commit list many more files than the repository holds objects.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void limitsListedEntries() throws IOException
+	{
+		try (TemporaryDirectories scope = new TemporaryDirectories();
+			TestJvmScope jvm = new TestJvmScope())
+		{
+			Path root = scope.add(Files.createTempDirectory(jvm.temporaryDirectory(), "search-entries-"));
+			Path project = repositoryWithCommit(root);
+			commitNestedTrees(project, root.resolve("tree"));
+			SessionRepositorySearch search = search(root, Yielding.executableFiles(), Platform.current(),
+				Clock.systemUTC(), new Limits(Duration.ofMinutes(5), 50));
+
+			IOException refusal = expectThrows(IOException.class, () ->
+				search.find(List.of(new Place("notes", Path.of("notes"), List.of("notes"))), List.of(), List.of()));
+
+			requireThat(refusal.getMessage(), "message").contains("more than 50 entries");
+		}
+	}
+
+	/**
+	 * Verifies that the time limit covers a whole search: commands that each end well within it but together exceed it
+	 * make the search refuse. Each scripted command advances the search's clock.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void limitsTimeOfAllCommandsTogether() throws IOException
+	{
+		try (TemporaryDirectories scope = new TemporaryDirectories();
+			TestJvmScope jvm = new TestJvmScope())
+		{
+			Path root = scope.add(Files.createTempDirectory(jvm.temporaryDirectory(), "search-total-"));
+			Files.createDirectories(root.resolve("project/.git"));
+			ManualClock clock = new ManualClock(Instant.EPOCH);
+			List<List<String>> commands = new ArrayList<>();
+			SessionRepositorySearch search = search(root, scripted(commands, _ ->
+			{
+				clock.advance(Duration.ofMillis(400));
+				return new ScriptedGit(0, "");
+			}), Platform.current(), clock, new Limits(Duration.ofSeconds(1), Limits.DEFAULT.entries()));
+
+			IOException refusal = expectThrows(IOException.class, () ->
+				search.find(List.of(place("key")), List.of(), List.of()));
+
+			requireThat(refusal.getMessage(), "message").contains("longer than 1 second");
+			requireThat(commands, "commands").size().isEqualTo(3);
+		}
+	}
+
+	/**
+	 * Lists the kinds of entry that make a denied folder impossible to hash.
+	 *
+	 * @return the kind
+	 */
+	@DataProvider(name = "unreadableEntries")
+	public Object[][] unreadableEntries()
+	{
+		return new Object[][]
+		{
+			{"file"},
+			{"folder"}
+		};
+	}
+
+	/**
+	 * Verifies that the refusal for a denied folder that holds an unreadable entry names the denied folder and not the
+	 * entry, whose name the resume's caller may not know.
+	 *
+	 * @param kind whether the unreadable entry is a file or a folder
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test(dataProvider = "unreadableEntries")
+	public void namesOnlyDeniedFolder(String kind) throws IOException
+	{
+		try (TemporaryDirectories scope = new TemporaryDirectories();
+			TestJvmScope jvm = new TestJvmScope())
+		{
+			Path root = scope.add(Files.createTempDirectory(jvm.temporaryDirectory(), "search-name-"));
+			repositoryWithCommit(root);
+			Path denied = root.resolve("denied");
+			Path entry = denied.resolve("entry-7f3a");
+			if (kind.equals("file"))
+				write(entry, SECRET);
+			else
+				write(entry.resolve("content"), SECRET);
+			if (!entry.getFileSystem().supportedFileAttributeViews().contains("posix"))
+				throw new SkipException("The file system holds no POSIX permissions");
+			Set<PosixFilePermission> permissions = Files.getPosixFilePermissions(entry);
+			Files.setPosixFilePermissions(entry, PosixFilePermissions.fromString("---------"));
+			try
+			{
+				if (Files.isReadable(entry))
+				{
+					requireThat(Files.getPosixFilePermissions(entry), "permissions").isEmpty();
+					throw new SkipException("The tests run with the privilege to read every file");
+				}
+				SessionRepositorySearch search = search(root, Yielding.executableFiles(), Platform.current());
+
+				IOException refusal = expectThrows(IOException.class, () ->
+					search.find(List.of(place("keys/later.key")), List.of(denied), List.of()));
+
+				requireThat(refusal.getMessage(), "message").contains("cannot read " + denied);
+				for (Throwable link = refusal; link != null; link = link.getCause())
+					requireThat(String.valueOf(link.getMessage()), "message").doesNotContain("entry-7f3a");
+			}
+			finally
+			{
+				Files.setPosixFilePermissions(entry, permissions);
+			}
+		}
+	}
+
+	/**
+	 * Creates a search of the project in a folder, with the limits of a resume's search.
 	 *
 	 * @param root        the folder that holds the project and the session folder
 	 * @param executables starts Git
@@ -477,8 +808,38 @@ public final class SessionRepositorySearchTest
 	 */
 	private static SessionRepositorySearch search(Path root, ExecutableFiles executables, Platform platform)
 	{
-		return new SessionRepositorySearch(root.resolve("project"), root.resolve("session"),
-			Map.of("PATH", System.getenv("PATH")), executables, platform, SessionRepositorySearch.TIME_LIMIT);
+		return search(root, executables, platform, Clock.systemUTC(), Limits.DEFAULT);
+	}
+
+	/**
+	 * Creates a search of the project in a folder, run by an account whose home directory is {@code user-home} in that
+	 * folder.
+	 *
+	 * @param root        the folder that holds the project
+	 * @param executables starts Git
+	 * @param platform    the platform whose comparison of names the search uses
+	 * @param clock       tells the time by which the search must end
+	 * @param limits      how much the search may do
+	 * @return the search
+	 */
+	private static SessionRepositorySearch search(Path root, ExecutableFiles executables, Platform platform,
+		Clock clock, Limits limits)
+	{
+		String home = root.resolve("user-home").toString();
+		return new SessionRepositorySearch(root.resolve("project"),
+			Map.of("PATH", System.getenv("PATH"), "HOME", home, "USERPROFILE", home), executables, platform, clock,
+			limits, List.of());
+	}
+
+	/**
+	 * Creates a place that stands for the denial of the same path and that the start withheld nothing at.
+	 *
+	 * @param path the path in the repository
+	 * @return the place
+	 */
+	private static Place place(String path)
+	{
+		return new Place(path, Path.of(path), List.of());
 	}
 
 	/**
@@ -511,6 +872,62 @@ public final class SessionRepositorySearchTest
 		write(project.resolve("base.txt"), "base\n");
 		commit(new Git(project), "base.txt");
 		return project;
+	}
+
+	/**
+	 * Creates a commit that holds 10,000 files below {@code notes}, which four trees store by each naming the tree below
+	 * it ten times.
+	 *
+	 * @param project the repository, which holds {@code base.txt}
+	 * @param scratch a file in which each tree is written before Git stores it
+	 * @throws IOException if Git fails or {@code scratch} cannot be written
+	 */
+	private static void commitNestedTrees(Path project, Path scratch) throws IOException
+	{
+		Git git = new Git(project);
+		String id = git.run("hash-object", "-w", "--", "base.txt").strip();
+		String mode = "100644";
+		for (int level = 0; level < 4; ++level)
+		{
+			ByteArrayOutputStream tree = new ByteArrayOutputStream();
+			for (int entry = 0; entry < 10; ++entry)
+				appendTreeEntry(tree, mode, "entry" + entry, id);
+			id = storeTree(git, tree, scratch);
+			mode = "40000";
+		}
+
+		ByteArrayOutputStream rootTree = new ByteArrayOutputStream();
+		appendTreeEntry(rootTree, mode, "notes", id);
+		git.run("commit-tree", "-m", "nested trees", storeTree(git, rootTree, scratch));
+	}
+
+	/**
+	 * Appends an entry to the content of a tree, in the form in which Git stores it.
+	 *
+	 * @param tree the content of the tree
+	 * @param mode the entry's mode
+	 * @param name the entry's name
+	 * @param id   the ID of the object that the entry names
+	 */
+	private static void appendTreeEntry(ByteArrayOutputStream tree, String mode, String name, String id)
+	{
+		tree.writeBytes((mode + " " + name + "\0").getBytes(UTF_8));
+		tree.writeBytes(HexFormat.of().parseHex(id));
+	}
+
+	/**
+	 * Stores a tree in a repository.
+	 *
+	 * @param git     the repository
+	 * @param tree    the content of the tree
+	 * @param scratch a file in which the tree is written before Git stores it
+	 * @return the tree's ID
+	 * @throws IOException if Git fails or {@code scratch} cannot be written
+	 */
+	private static String storeTree(Git git, ByteArrayOutputStream tree, Path scratch) throws IOException
+	{
+		Files.write(scratch, tree.toByteArray());
+		return git.run("hash-object", "-w", "-t", "tree", "--", scratch.toString()).strip();
 	}
 
 	/**
@@ -575,6 +992,39 @@ public final class SessionRepositorySearchTest
 		 * @throws IOException if the entry cannot be created
 		 */
 		void create(Path repository, Path root) throws IOException;
+	}
+
+	/**
+	 * What one Git process of a search started with.
+	 *
+	 * @param environment             the process's environment
+	 * @param homeEntries             what the home directory held when the process started
+	 * @param globalConfigurationSize the size of the global configuration file then, or -1 if no file was named
+	 */
+	private record GitStart(Map<String, String> environment, List<Path> homeEntries, long globalConfigurationSize)
+	{
+		/**
+		 * Records what a Git process is about to start with.
+		 *
+		 * @param environment the process's environment
+		 * @return what the process starts with
+		 */
+		private static GitStart of(Map<String, String> environment)
+		{
+			Map<String, String> copy = Map.copyOf(environment);
+			try (Stream<Path> entries = Files.list(Path.of(copy.get("HOME"))))
+			{
+				long size = -1;
+				String global = copy.get("GIT_CONFIG_GLOBAL");
+				if (global != null)
+					size = Files.size(Path.of(global));
+				return new GitStart(copy, entries.toList(), size);
+			}
+			catch (IOException e)
+			{
+				throw new UncheckedIOException(e);
+			}
+		}
 	}
 
 	/**

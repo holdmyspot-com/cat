@@ -1,27 +1,32 @@
 package com.holdmyspot.cat.common.runner;
 
+import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 
 /**
  * The time by which one search of a session's repository must end.
  */
 final class SearchDeadline
 {
+	private final Clock clock;
 	private final Duration limit;
 	/**
-	 * The value of {@link System#nanoTime()} at which the search's time ends.
+	 * The time at which the search's time ends.
 	 */
-	private final long end;
+	private final Instant end;
 
 	/**
 	 * Starts the search's time.
 	 *
+	 * @param clock tells the time
 	 * @param limit how long the search may take
 	 */
-	SearchDeadline(Duration limit)
+	SearchDeadline(Clock clock, Duration limit)
 	{
+		this.clock = clock;
 		this.limit = limit;
-		this.end = System.nanoTime() + limit.toNanos();
+		this.end = clock.instant().plus(limit);
 	}
 
 	/**
@@ -32,15 +37,23 @@ final class SearchDeadline
 	 */
 	Duration remaining() throws SearchRefusal
 	{
-		long nanoseconds = end - System.nanoTime();
-		if (nanoseconds <= 0)
-		{
-			long seconds = limit.toSeconds();
-			String unit = "seconds";
-			if (seconds == 1)
-				unit = "second";
-			throw new SearchRefusal("the search of the session's repository took longer than " + seconds + " " + unit);
-		}
-		return Duration.ofNanos(nanoseconds);
+		Duration remaining = Duration.between(clock.instant(), end);
+		if (!remaining.isPositive())
+			throw exceeded();
+		return remaining;
+	}
+
+	/**
+	 * Describes a search whose time ended.
+	 *
+	 * @return the refusal
+	 */
+	SearchRefusal exceeded()
+	{
+		long seconds = limit.toSeconds();
+		String unit = "seconds";
+		if (seconds == 1)
+			unit = "second";
+		return new SearchRefusal("the search of the session's repository took longer than " + seconds + " " + unit);
 	}
 }

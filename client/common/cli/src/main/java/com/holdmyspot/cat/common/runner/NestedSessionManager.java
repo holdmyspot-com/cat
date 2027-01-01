@@ -44,6 +44,7 @@ import java.nio.file.DirectoryNotEmptyException;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.SimpleFileVisitor;
@@ -144,6 +145,15 @@ public final class NestedSessionManager
 	 * repository holds at such a place as a denied file.
 	 */
 	private static final String REMOVED_AT_START_FILE = "removed-at-start.json";
+	/**
+	 * The file of a nested session's control folder that records what the session's start denied it reading, as
+	 * {@link #recordDeniedAtStart} writes it: a JSON object with a {@code format_version} of {@code 1}, the boolean
+	 * {@code enforces_reads}, the array {@code paths} of what the start denied, and the array {@code absent_paths} of
+	 * what it did not deny because no file was there. Each path is absolute, because a denied file can lie anywhere on
+	 * the machine, and is written as the platform writes paths. {@link #requireDeniedNotInRepository} searches a session
+	 * project's repository only for what a resume denies beyond this record.
+	 */
+	private static final String DENIED_AT_START_FILE = "denied-at-start.json";
 	/**
 	 * The file of a nested session's control folder that names the denied paths that the copy of its project left out,
 	 * as a JSON object with a {@code format_version} of {@code 1} and the array {@code paths}. Each path is relative to
@@ -1408,35 +1418,41 @@ public final class NestedSessionManager
 	}
 
 	/**
-	 * Refuses to resume a nested session if the repository of its project holds a file that the resume denies reading,
-	 * so that the session's commands cannot read the file from that repository. It searches the repository only when the
-	 * resume newly denies a path that lies in the project, the workspace or the session's project: one that the
-	 * session's start did not withhold there. It then searches every commit that the repository's object store holds,
-	 * whether or not a ref reaches it, and every index, those of linked worktrees included, at the place that the file
-	 * has in the project, in the workspace or in the session's project. A denied folder covers the files below it, a
-	 * file need not exist, and on macOS and Windows a place covers names that differ only in letter case. It also refuses
-	 * if the object store holds the content of a denied file that still exists, under any name.
+	 * Refuses a resume if the repository of the session's project holds a file that the resume newly denies the session
+	 * reading, which the session could then show through Git. By the record that {@link #recordDeniedAtStart} wrote, a
+	 * path is newly denied, wherever it lies, unless the start denied it or a folder that holds it, or no file was at
+	 * the path at the start and none is there now. A record of a start that enforced no read denial counts for nothing
+	 * when the resume enforces them, and so does a record that is missing or cannot be read. A resume that newly denies
+	 * nothing is not searched.
+	 * <p>
+	 * The search looks at every commit of the repository's object store, whether or not a ref or a reflog entry reaches
+	 * it, and every index, including those of linked work trees, for the places of the newly denied paths that lie in the
+	 * project, the workspace or the session's project, and ends at the first file that it finds. A denied folder covers
+	 * the files below it, a file need not exist, and on macOS and Windows a place covers names that differ only in letter
+	 * case. It also refuses if the object store holds the content of a newly denied file that exists, under any name.
 	 * <p>
 	 * A file whose copy the session's start removed does not count, whatever the session has since committed or staged at
-	 * its place, and neither does one that the copy of its folder never takes. A copy that the start kept in the project
-	 * counts, even if the first commit leaves it out. Content that no commit or index entry lists at a denied place, and
-	 * whose file has since changed, is not found.
+	 * its place, and neither does one that the copy of its folder never takes. In the session's project, a path that the
+	 * copy of the project or of the workspace left out counts only if the start put a file or folder there. Content that
+	 * no commit or index entry lists at a denied place, and whose file has since changed, is not found.
 	 *
 	 * @param nestedSession     the nested session, which no runner changes during this method
 	 * @param project           the folder that the nested session's project was copied from
 	 * @param workspace         the folder that its workspace was copied from, or null if it has none
 	 * @param namedReads        the files and folders that the resume's caller names as unreadable
 	 * @param loginFiles        the login and key files that CAT denies the session reading
+	 * @param enforcesReads     {@code true} if the resumed session's commands cannot read the denied files
 	 * @param parentEnvironment the environment resolved by the production entry point
 	 * @param executables       runs Git
 	 * @throws NullPointerException    if any of the arguments other than {@code workspace} is null
-	 * @throws SessionRefusedException if the repository holds such a file or such content, or cannot be searched
-	 *                                 completely within {@link SessionRepositorySearch#TIME_LIMIT}
+	 * @throws SessionRefusedException if the repository holds such a file or such content, or CAT cannot tell whether it
+	 *                                 does, such as when a newly denied file cannot be read or the search would not end
+	 *                                 within {@link SessionRepositorySearch.Limits#DEFAULT}
 	 * @throws IOException             if a path or a record of what the start withheld cannot be read
 	 */
 	public void requireDeniedNotInRepository(NestedSession nestedSession, Path project, Path workspace,
-		Collection<Path> namedReads, Collection<Path> loginFiles, Map<String, String> parentEnvironment,
-		ExecutableFiles executables) throws IOException
+		Collection<Path> namedReads, Collection<Path> loginFiles, boolean enforcesReads,
+		Map<String, String> parentEnvironment, ExecutableFiles executables) throws IOException
 	{
 		requireThat(nestedSession, "nestedSession").isNotNull();
 		requireThat(project, "project").isNotNull();
@@ -1447,12 +1463,21 @@ public final class NestedSessionManager
 
 		Path folder = nestedSession.directory();
 		Path control = folder.resolve(CONTROL_DIRECTORY);
+		StartDenials atStart = findDeniedAtStart(control, enforcesReads);
+		List<Path> denied = new ArrayList<>();
+		for (Path named : Stream.concat(namedReads.stream(), loginFiles.stream()).toList())
+		{
+			if (!atStart.covers(RealPaths.resolve(named.toAbsolutePath())))
+				denied.add(named);
+		}
+		if (denied.isEmpty())
+			return;
+
 		List<Path> removed = readRecordedPaths(control.resolve(REMOVED_AT_START_FILE), "files removed at start");
 		List<Path> projectLeftOut = readRecordedPaths(control.resolve(LEFT_OUT_PROJECT_FILE), "left-out paths");
 		List<Path> workspaceLeftOut = readRecordedPaths(control.resolve(LEFT_OUT_WORKSPACE_FILE), "left-out paths");
-		List<Path> denied = Stream.concat(namedReads.stream(), loginFiles.stream()).toList();
 
-		List<RepositoryPlace> places = new ArrayList<>(findRepositoryPlaces(findProjectSource(project),
+		List<SessionRepositorySearch.Place> places = new ArrayList<>(findRepositoryPlaces(findProjectSource(project),
 			Stream.concat(removed.stream(), projectLeftOut.stream()).toList(), denied));
 		if (workspace != null)
 		{
@@ -1464,28 +1489,63 @@ public final class NestedSessionManager
 		Path realProject = RealPaths.resolve(sessionProject);
 		SourceFolder ownProject = new SourceFolder(realProject,
 			List.of(sessionProject.toAbsolutePath().normalize(), realProject), Set.of());
-		places.addAll(findRepositoryPlaces(ownProject,
-			Stream.of(removed, projectLeftOut, workspaceLeftOut).flatMap(List::stream).toList(), denied));
+		// A path that one source left out is the session's own only when no source supplied it to the start
+		Path initialProject = folder.resolve(INITIAL_PROJECT_DIRECTORY);
+		List<Path> ownWithheld = Stream.concat(removed.stream(),
+			Stream.concat(projectLeftOut.stream(), workspaceLeftOut.stream()).
+				filter(path -> Files.notExists(initialProject.resolve(path), NOFOLLOW_LINKS))).toList();
+		places.addAll(findRepositoryPlaces(ownProject, ownWithheld, denied));
 
-		SessionRepositorySearch search = new SessionRepositorySearch(sessionProject, folder, parentEnvironment,
-			executables, Platform.current(), SessionRepositorySearch.TIME_LIMIT);
+		SessionRepositorySearch search = new SessionRepositorySearch(sessionProject, parentEnvironment, executables,
+			Platform.current(), clock, SessionRepositorySearch.Limits.DEFAULT, atStart.denied());
 		SessionRepositorySearch.Findings findings;
 		try
 		{
-			findings = search.find(places.stream().map(RepositoryPlace::path).distinct().toList(), denied,
-				Stream.of(removed, projectLeftOut, workspaceLeftOut).flatMap(List::stream).map(PortablePaths::text).
-					toList());
+			findings = search.find(places, denied, ownWithheld.stream().map(PortablePaths::text).toList());
 		}
 		catch (IOException e)
 		{
-			throw new SessionRefusedException("Cannot tell whether the session already holds " + places.getFirst().denied() +
+			throw new SessionRefusedException("Cannot tell whether the session already holds " + denied.getFirst() +
 				", which the resume denies it reading: " + e.getMessage() + ". The session can be resumed once that is " +
 				"repaired, or start a new session instead.", e);
 		}
-		requireNoneDenied(findings.committed(), places, "holds it in a commit of its project's repository");
-		requireNoneDenied(findings.staged(), places, "holds it staged in its project's repository");
+		requireNoneDenied(findings.committed(), "holds it in a commit of its project's repository");
+		requireNoneDenied(findings.staged(), "holds it staged in its project's repository");
 		if (!findings.stored().isEmpty())
 			throw refuseHeld(findings.stored().iterator().next(), "holds its content in its project's repository");
+	}
+
+	/**
+	 * Reads what the session's start denied it reading, as far as that covers the denials of a resume. A record that is
+	 * missing or cannot be read covers nothing, so that the resume is searched for all that it denies.
+	 *
+	 * @param control             the nested session's control folder
+	 * @param resumeEnforcesReads {@code true} if the resumed session's commands cannot read the denied files
+	 * @return the recorded denials, which cover nothing if the start enforced no denial and the resume does, or there is
+	 *         no readable record
+	 */
+	private static StartDenials findDeniedAtStart(Path control, boolean resumeEnforcesReads)
+	{
+		StartDenials nothing = new StartDenials(List.of(), List.of());
+		try
+		{
+			JsonNode content = JsonMapper.builder().build().readTree(Files.readString(control.resolve(DENIED_AT_START_FILE)));
+			JsonNode version = content.path("format_version");
+			JsonNode enforcesReads = content.path("enforces_reads");
+			JsonNode denied = content.path("paths");
+			JsonNode absent = content.path("absent_paths");
+			boolean isRecord = content.size() == 4 && version.isInt() && version.intValue() == 1 &&
+				enforcesReads.isBoolean() && denied.isArray() && absent.isArray() &&
+				Stream.concat(denied.valueStream(), absent.valueStream()).allMatch(JsonNode::isString);
+			if (!isRecord || (resumeEnforcesReads && !enforcesReads.booleanValue()))
+				return nothing;
+			return new StartDenials(denied.valueStream().map(path -> Path.of(path.stringValue())).toList(),
+				absent.valueStream().map(path -> Path.of(path.stringValue())).toList());
+		}
+		catch (IOException | JacksonException | InvalidPathException _)
+		{
+			return nothing;
+		}
 	}
 
 	/**
@@ -1498,35 +1558,29 @@ public final class NestedSessionManager
 	 * @return the places
 	 * @throws IOException if a path cannot be resolved
 	 */
-	private static List<RepositoryPlace> findRepositoryPlaces(SourceFolder source, List<Path> withheld,
+	private static List<SessionRepositorySearch.Place> findRepositoryPlaces(SourceFolder source, List<Path> withheld,
 		Collection<Path> denied) throws IOException
 	{
 		Map<Path, Path> newlyDenied = new LinkedHashMap<>();
 		addNewlyDenied(newlyDenied, source, withheld, denied);
 		List<String> withheldPlaces = withheld.stream().map(PortablePaths::text).toList();
 		return newlyDenied.entrySet().stream().map(entry ->
-			new RepositoryPlace(PortablePaths.text(entry.getKey()), entry.getValue(), withheldPlaces)).toList();
+			new SessionRepositorySearch.Place(PortablePaths.text(entry.getKey()), entry.getValue(), withheldPlaces)).
+			toList();
 	}
 
 	/**
-	 * Refuses a resume if a file that the session project's repository holds lies at a denied place.
+	 * Refuses a resume if the session project's repository holds a file at a denied place.
 	 *
-	 * @param entries the files that the repository holds at the searched places
-	 * @param places  the denied places
-	 * @param holds  how the session holds such a file, which completes "but the session "
-	 * @throws SessionRefusedException if one of the files lies at one of the places
+	 * @param entries the files that the repository holds at denied places
+	 * @param holds   how the session holds such a file, which completes "but the session "
+	 * @throws SessionRefusedException if there is such a file
 	 */
-	private static void requireNoneDenied(Set<SessionRepositorySearch.HeldEntry> entries, List<RepositoryPlace> places,
-		String holds) throws SessionRefusedException
+	private static void requireNoneDenied(Set<SessionRepositorySearch.HeldEntry> entries, String holds)
+		throws SessionRefusedException
 	{
-		for (SessionRepositorySearch.HeldEntry entry : entries)
-		{
-			for (RepositoryPlace place : places)
-			{
-				if (place.covers(entry))
-					throw refuseHeld(place.denied(), holds);
-			}
-		}
+		if (!entries.isEmpty())
+			throw refuseHeld(entries.iterator().next().denied(), holds);
 	}
 
 	/**
@@ -2824,25 +2878,24 @@ public final class NestedSessionManager
 	}
 
 	/**
-	 * A place of a session project's repository at which a commit or an index holds a file that a resume denies, unless
-	 * the session's start withheld the file.
+	 * What the record of a session's start says of its read denials.
 	 *
-	 * @param path     the place, relative to the project and written with {@code /}; it covers what lies below it
-	 * @param denied   the denial, as the launch names it
-	 * @param withheld the places that the session's start withheld, written as {@code path} is
+	 * @param denied the real paths of the files and folders that the start denied the session reading
+	 * @param absent the real paths that the start did not deny because nothing was there
 	 */
-	private record RepositoryPlace(String path, Path denied, List<String> withheld)
+	private record StartDenials(List<Path> denied, List<Path> absent)
 	{
 		/**
-		 * Indicates whether a file of the repository is one that the resume denies at this place.
+		 * Indicates whether the start already had a denial of a resume.
 		 *
-		 * @param entry the file that the repository holds, with the searched place that listed it
-		 * @return {@code true} if it was listed at this place and the start did not withhold it
+		 * @param path the real path that the resume denies
+		 * @return {@code true} if the start denied the path or a folder that holds it, or nothing was at the path at the
+		 *         start and nothing is there now
 		 */
-		boolean covers(SessionRepositorySearch.HeldEntry entry)
+		boolean covers(Path path)
 		{
-			return entry.place().equals(path) &&
-				withheld.stream().noneMatch(start -> SessionRepositorySearch.isAtOrBelow(entry.file(), start));
+			return denied.stream().anyMatch(path::startsWith) ||
+				(absent.contains(path) && Files.notExists(path, NOFOLLOW_LINKS));
 		}
 	}
 
@@ -3259,6 +3312,52 @@ public final class NestedSessionManager
 		Path control = Files.createDirectories(nestedSession.directory().resolve(CONTROL_DIRECTORY));
 		writePathRecord(control.resolve(REMOVED_AT_START_FILE),
 			removedFiles.stream().map(PortablePaths::text).distinct().toList());
+	}
+
+	/**
+	 * Records what the start of an owned nested session denies it reading, so that {@link #requireDeniedNotInRepository}
+	 * searches only for what a resume denies beyond that. Call it when a session starts, and not when it resumes.
+	 *
+	 * @param nestedSession   the owned nested session
+	 * @param denied          the files and folders that the start denies the session reading whether or not a file is
+	 *                        there
+	 * @param deniedIfPresent the files and folders that the start denies the session reading only if a file or folder is
+	 *                        there
+	 * @param enforcesReads   {@code true} if the session's commands cannot read what the start denies
+	 * @throws NullPointerException if any argument is null or a collection contains null
+	 * @throws IOException          if a path cannot be resolved or the record cannot be written
+	 */
+	public void recordDeniedAtStart(NestedSession nestedSession, Collection<Path> denied,
+		Collection<Path> deniedIfPresent, boolean enforcesReads) throws IOException
+	{
+		requireThat(nestedSession, "nestedSession").isNotNull();
+		requireThat(denied, "denied").isNotNull();
+		requireThat(deniedIfPresent, "deniedIfPresent").isNotNull();
+
+		Set<Path> deniedPaths = new LinkedHashSet<>();
+		for (Path path : denied)
+			deniedPaths.add(RealPaths.resolve(path.toAbsolutePath()));
+		Set<Path> absentPaths = new LinkedHashSet<>();
+		for (Path path : deniedIfPresent)
+		{
+			Path real = RealPaths.resolve(path.toAbsolutePath());
+			if (Files.notExists(real, NOFOLLOW_LINKS))
+				absentPaths.add(real);
+			else
+				deniedPaths.add(real);
+		}
+		absentPaths.removeAll(deniedPaths);
+
+		JsonMapper json = JsonMapper.builder().build();
+		ObjectNode content = json.createObjectNode().put("format_version", 1).put("enforces_reads", enforcesReads);
+		ArrayNode recordedDenied = content.putArray("paths");
+		for (Path path : deniedPaths)
+			recordedDenied.add(path.toString());
+		ArrayNode recordedAbsent = content.putArray("absent_paths");
+		for (Path path : absentPaths)
+			recordedAbsent.add(path.toString());
+		Path control = Files.createDirectories(nestedSession.directory().resolve(CONTROL_DIRECTORY));
+		writeAtomically(control.resolve(DENIED_AT_START_FILE), json.writeValueAsString(content));
 	}
 
 	/**
