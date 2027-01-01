@@ -23,7 +23,8 @@ import java.util.stream.Stream;
  * {@link CatDenials#folders()}.
  * <p>
  * Whoever chooses one of those folders names it by a path that passes no link. In a launch that denies reading a path,
- * {@link #of} refuses a folder that a link has since moved, so that no link decides which files an exception opens.
+ * {@link #of} refuses a folder whose path passes a link by then, so that no link decides which files an exception
+ * opens.
  * <p>
  * The paths are compared as the files that they reach through symbolic links.
  */
@@ -62,10 +63,10 @@ public final class LaunchDenials
 	 * @param sessionFolder  the folder of the launch's session
 	 * @return the denials
 	 * @throws NullPointerException    if any argument is null
-	 * @throws SessionRefusedException if the launch or {@code bound} denies reading a path, and {@code sessionFolder} or
-	 *                                 one of the folders of {@code catDenials} resolves elsewhere, as
-	 *                                 {@link RealPaths#resolvesElsewhere(Path)} reports
-	 * @throws IOException             if a symbolic link in a path cannot be read
+	 * @throws SessionRefusedException if the launch or {@code bound} denies reading a path, and the path of
+	 *                                 {@code sessionFolder} or of one of the folders of {@code catDenials} passes a link,
+	 *                                 as {@link RealPaths#resolveUnlessLinked(Path)} reports
+	 * @throws IOException             if an entry in a path cannot be read
 	 */
 	public static LaunchDenials of(List<Path> deniedReads, CatDenials catDenials, ParentPolicy bound,
 		Path sessionFolder) throws IOException
@@ -82,14 +83,19 @@ public final class LaunchDenials
 		List<Path> namedDenials = resolve(named);
 		List<Path> exceptions = new ArrayList<>(catDenials.folders());
 		exceptions.add(sessionFolder);
+		List<Path> catFolders;
 		// Without a denial there is no exception that a link could move
 		if (deniesReading(deniedReads, catDenials, bound))
 		{
-			// Before the folders are taken out of the bound's denials, so that a moved one removes none of them
+			// Each exception is the path that the check saw, because resolving the folder again would follow a link put
+			// there since and open what that link reaches. The check runs before the folders are taken out of the bound's
+			// denials, so that a moved one removes none of them
+			catFolders = new ArrayList<>();
 			for (Path folder : exceptions)
-				requireNotMoved(folder);
+				catFolders.add(requireNotMoved(folder));
 		}
-		List<Path> catFolders = resolve(exceptions);
+		else
+			catFolders = resolve(exceptions);
 
 		List<Path> policyDenials = new ArrayList<>();
 		List<Path> policyReallowances = List.of();
@@ -123,26 +129,33 @@ public final class LaunchDenials
 	}
 
 	/**
-	 * Refuses a folder that is an exception from these denials if a link now leads elsewhere from its path.
+	 * Returns the real path of a folder that is an exception from these denials, and refuses the folder if its path
+	 * passes a link.
 	 * <p>
 	 * The request server, broker or runner that chose the folder passed a path that passes no link. A sandboxed requester
 	 * can replace the folder with a link into a denied folder before the session starts, which would open that folder
 	 * through the exception.
 	 *
 	 * @param folder the folder as the launch was given it
-	 * @throws SessionRefusedException if the folder resolves elsewhere, as {@link RealPaths#resolvesElsewhere(Path)}
-	 *                                 reports
-	 * @throws IOException             if a symbolic link in the path cannot be read
+	 * @return the real path that the check saw
+	 * @throws SessionRefusedException if the folder's path passes a link, as
+	 *                                 {@link RealPaths#resolveUnlessLinked(Path)} reports
+	 * @throws IOException             if an entry in the path cannot be read
 	 */
-	private static void requireNotMoved(Path folder) throws IOException
+	private static Path requireNotMoved(Path folder) throws IOException
 	{
 		Path given = folder.toAbsolutePath().normalize();
-		if (RealPaths.resolvesElsewhere(given))
-		{
-			throw new SessionRefusedException("A symbolic link moved the folder " + given + " to " +
-				RealPaths.resolve(given) + " after CAT chose it for this session. CAT does not start the session, because " +
-				"the link could let it read what is denied. Remove the link and start the session again.");
-		}
+		Optional<Path> checked = RealPaths.resolveUnlessLinked(given);
+		if (checked.isPresent())
+			return checked.get();
+
+		// A link that is left unresolved, or that changes only letter case on Windows, leaves no other folder to name
+		Path target = RealPaths.resolve(given);
+		String found = "A symbolic link moved the folder " + given + " to " + target;
+		if (target.equals(given))
+			found = "A link was put on the path of the folder " + given;
+		throw new SessionRefusedException(found + " after CAT chose it for this session. CAT does not start the session, " +
+			"because the link could let it read what is denied. Remove the link and start the session again.");
 	}
 
 	/**

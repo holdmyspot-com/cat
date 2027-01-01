@@ -13,6 +13,7 @@ import java.util.Collection;
 import java.util.Deque;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
@@ -20,7 +21,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 /**
  * Resolves the paths of a sandbox policy to the files that the operating system would reach through them, so that two
  * paths that name the same file through a symbolic link or a {@code ..} name compare equal, finds the folders whose
- * writers can change where such a link leads, and tells whether a link leads a path elsewhere and whether an entry is
+ * writers can change where such a link leads, resolves a path only if it passes no link, and tells whether an entry is
  * a link.
  */
 public final class RealPaths
@@ -90,24 +91,35 @@ public final class RealPaths
 	}
 
 	/**
-	 * Indicates whether a path resolves to another path than itself, such as because it passes a symbolic link or a
-	 * Windows junction. Names that the file system stores in another spelling, such as a Windows short name or other
-	 * letter case on a case-insensitive file system, do not make the two differ.
+	 * Resolves a path that passes no link. A path passes a link if one of its existing parts is one, as
+	 * {@link #isLink(Path)} reports, or if {@link #resolve(Path)} returns a path that differs from it in more than the
+	 * spelling of its names. Names that the file system stores in another spelling, such as a Windows short name or other
+	 * letter case on a case-insensitive file system, are no link.
 	 *
 	 * @param path an absolute path
-	 * @return {@code true} if {@link #resolve(Path)} returns a path that differs from {@code path} in more than the
-	 *   spelling of its names
+	 * @return the path as {@link #resolve(Path)} returns it, or empty if {@code path} passes a link
 	 * @throws NullPointerException     if {@code path} is null
 	 * @throws IllegalArgumentException if {@code path} is relative
-	 * @throws IOException              if a symbolic link cannot be read, or more than 40 links are followed
+	 * @throws IOException              if an entry of the path cannot be read, or more than 40 links are followed
 	 */
-	public static boolean resolvesElsewhere(Path path) throws IOException
+	public static Optional<Path> resolveUnlessLinked(Path path) throws IOException
 	{
 		Path resolved = resolve(path);
 
+		// Each part is asked too, because comparing with the resolved path can miss a link: toRealPath() leaves a junction
+		// unresolved on some Windows volumes, and Windows compares paths without regard to letter case, which a
+		// case-sensitive folder distinguishes
+		for (Path part = path; part.getParent() != null; part = part.getParent())
+		{
+			if (isLink(part))
+				return Optional.empty();
+		}
+
 		// A path that is equal as written must not be respelled: macOS lists each parent folder to respell a path, which
 		// fails below a folder that may be entered but not listed
-		return !(resolved.equals(path) || spellAsStored(resolved).equals(spellAsStored(path)));
+		if (resolved.equals(path) || spellAsStored(resolved).equals(spellAsStored(path)))
+			return Optional.of(resolved);
+		return Optional.empty();
 	}
 
 	/**

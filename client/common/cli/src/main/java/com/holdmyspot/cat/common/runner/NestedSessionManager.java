@@ -230,8 +230,8 @@ public final class NestedSessionManager
 	 * Opens a broker-managed slot after validating the broker's per-spawn permit. The broker manages stale slot
 	 * contents and may have reserved a running manifest for recovery. The stable sibling lock stays held until
 	 * {@link #create(String)} or {@link #reopen(String, String)} publishes this runner's process identity. The manager
-	 * refuses a symbolic link in place of the slot's harness folder, which it follows in a results folder that is opened
-	 * without a permit.
+	 * refuses a link in place of the slot's harness folder. In a results folder that is opened without a permit, it
+	 * follows a symbolic link in that place.
 	 *
 	 * @param fileLocks the process-wide lock coordinator
 	 * @param root the slot's absolute results folder
@@ -766,7 +766,7 @@ public final class NestedSessionManager
 	 *
 	 * @param harness the harness name
 	 * @return the created nested session
-	 * @throws SessionRefusedException if a startup permit's slot holds a symbolic link in place of that folder
+	 * @throws SessionRefusedException if a startup permit's slot holds a link in place of that folder
 	 * @throws IOException             if the directory cannot be created, or a nested session with the fixed identifier
 	 *                                 exists already
 	 */
@@ -928,7 +928,7 @@ public final class NestedSessionManager
 	 * @return the reopened nested session
 	 * @throws NullPointerException     if any of the arguments are null
 	 * @throws IllegalArgumentException if {@code harness} is blank, or {@code slotId} is not a slot ID
-	 * @throws SessionRefusedException  if a startup permit's slot holds a symbolic link in place of the harness folder
+	 * @throws SessionRefusedException  if a startup permit's slot holds a link in place of the harness folder
 	 * @throws IOException              if the nested session is missing, another process holds its lock, it has ended,
 	 *                                  its harness reported no session, its harness launch state is unknown, or its
 	 *                                  runner or harness process is still alive
@@ -1070,7 +1070,7 @@ public final class NestedSessionManager
 	 * @throws IllegalStateException    if the manager has no fixed slot ID
 	 * @throws SessionRefusedException  if {@code deniesReading} and the session's folder is not the one that it was
 	 *                                  created in, or the session records none, or if a startup permit's slot holds a
-	 *                                  symbolic link in place of the harness folder
+	 *                                  link in place of the harness folder
 	 * @throws IOException              if the nested session cannot be reopened, it records another harness session, or
 	 *                                  {@code requirement} throws it
 	 */
@@ -3118,7 +3118,7 @@ public final class NestedSessionManager
 	 * Deletes an explicitly selected owned nested session.
 	 *
 	 * @param nestedSession the owned nested session
-	 * @throws SessionRefusedException if a startup permit's slot holds a symbolic link in place of the harness folder
+	 * @throws SessionRefusedException if a startup permit's slot holds a link in place of the harness folder
 	 * @throws IOException             if the nested session is outside this manager's root or cannot be deleted
 	 */
 	public void deleteSession(NestedSession nestedSession) throws IOException
@@ -3161,7 +3161,7 @@ public final class NestedSessionManager
 	 * Removes disposable isolated runtime state after a receipt retained the project, harness events, and raw response.
 	 *
 	 * @param nestedSession the completed retained nested session
-	 * @throws SessionRefusedException if a startup permit's slot holds a symbolic link in place of the harness folder
+	 * @throws SessionRefusedException if a startup permit's slot holds a link in place of the harness folder
 	 * @throws IOException             if the nested session is not terminal or its disposable state cannot be removed
 	 */
 	public void pruneRuntime(NestedSession nestedSession) throws IOException
@@ -3190,7 +3190,7 @@ public final class NestedSessionManager
 	 * at that moment has none either.
 	 *
 	 * @param harness the owning harness name
-	 * @throws SessionRefusedException if a startup permit's slot holds a symbolic link in place of the harness folder
+	 * @throws SessionRefusedException if a startup permit's slot holds a link in place of the harness folder
 	 * @throws IOException             if a manifest is malformed or disposable state cannot be removed
 	 */
 	public void pruneTerminalRuntimes(String harness) throws IOException
@@ -3229,7 +3229,7 @@ public final class NestedSessionManager
 	 *
 	 * @param nestedSession the owned nested session
 	 * @return the acquired nested-session lock
-	 * @throws SessionRefusedException if a startup permit's slot holds a symbolic link in place of the harness folder
+	 * @throws SessionRefusedException if a startup permit's slot holds a link in place of the harness folder
 	 * @throws IOException             if the nested session is outside this manager's root, unknown, or active
 	 */
 	public NestedSessionLock acquireLock(NestedSession nestedSession) throws IOException
@@ -4005,21 +4005,21 @@ public final class NestedSessionManager
 
 	/**
 	 * Returns the directory that holds one harness's session folders. If {@code <results>/<harness>} is a symbolic link
-	 * to a directory, {@code <harness>} names a harness and the results folder does not resolve elsewhere, as
-	 * {@link RealPaths#resolvesElsewhere(Path)} reports, that is the real path of the directory, so that a launch that
+	 * to a directory, {@code <harness>} names a harness and the results folder's path passes no link, as
+	 * {@link RealPaths#resolveUnlessLinked(Path)} reports, that is the real path of the directory, so that a launch that
 	 * denies reading does not take a link that was there before it for one that moved the session's folder. Otherwise it
 	 * is {@code <results>/<harness>}, so that such a launch refuses a results folder that a link moved.
 	 *
 	 * @param harness the harness name
 	 * @return the directory
 	 * @throws SessionRefusedException as {@link #requireNoPlantedLink(String)} describes
-	 * @throws IOException             if a symbolic link cannot be resolved
+	 * @throws IOException             if an entry cannot be read, or a symbolic link cannot be resolved
 	 */
 	private Path harnessFolder(String harness) throws IOException
 	{
 		requireNoPlantedLink(harness);
 		Path folder = root.resolve(harness).normalize();
-		if (isLinkedHarnessFolder(folder) && !RealPaths.resolvesElsewhere(root))
+		if (isLinkedHarnessFolder(folder) && RealPaths.resolveUnlessLinked(root).isPresent())
 			return folder.toRealPath();
 		return folder;
 	}
@@ -4030,14 +4030,15 @@ public final class NestedSessionManager
 	 *
 	 * @param harness the harness name
 	 * @throws SessionRefusedException if the runner was started with a startup permit and {@code <results>/<harness>} is
-	 *                                 a symbolic link
+	 *                                 a link, as {@link RealPaths#isLink(Path)} reports
+	 * @throws IOException             if the attributes of {@code <results>/<harness>} cannot be read
 	 */
-	private void requireNoPlantedLink(String harness) throws SessionRefusedException
+	private void requireNoPlantedLink(String harness) throws IOException
 	{
 		Path folder = root.resolve(harness).normalize();
 		// The session that requested this one can write a slot, so it can plant a link in an emptied slot and have the
 		// requested session write outside what the requesting one may write
-		if (startedWithPermit && Files.isSymbolicLink(folder))
+		if (startedWithPermit && RealPaths.isLink(folder))
 		{
 			throw new SessionRefusedException("CAT follows no link in place of a slot's harness folder, so remove this one " +
 				"and request the session again: " + folder);

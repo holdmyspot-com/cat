@@ -4907,6 +4907,35 @@ public final class NestedSessionManagerTest
 	}
 
 	/**
+	 * Verifies that a results folder named by its Windows short name holds the sessions of a linked harness folder below
+	 * the folder that the link leads to.
+	 *
+	 * @throws IOException if the filesystem operation fails
+	 */
+	@Test
+	public void followsHarnessLinkByShortName() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-results-")).toRealPath();
+			Path results = Files.createDirectories(root.resolve("longresultsname"));
+			// The short name that Windows gives the first such name in a directory, on a volume that makes short names
+			Path shortName = root.resolve("LONGRE~1");
+			if (!Files.isDirectory(shortName))
+				throw new SkipException("The file system gives " + results + " no short name");
+			Path stored = Files.createDirectories(root.resolve("stored"));
+			Files.createSymbolicLink(results.resolve("claude"), stored);
+			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), shortName, Clock.systemUTC(),
+				Yielding.fileReplacer());
+
+			NestedSession nestedSession = manager.create("claude");
+
+			requireThat(nestedSession.directory().getParent(), "sessionParent").isEqualTo(stored);
+		}
+	}
+
+	/**
 	 * Verifies that a results folder's link counts as a harness folder only if it is named after a harness, so that a
 	 * launch that denies the results folder does not deny what another link leads to.
 	 *
@@ -5834,6 +5863,36 @@ public final class NestedSessionManagerTest
 				() -> manager.create("claude"));
 
 			requireThat(refusal.getMessage(), "message").contains(link.toString());
+			try (Stream<Path> written = Files.list(outside))
+			{
+				requireThat(written.toList(), "written").isEmpty();
+			}
+		}
+	}
+
+	/**
+	 * Verifies that a runner that was started with a startup permit creates no session through a Windows junction that
+	 * lies in place of its emptied slot's harness folder.
+	 *
+	 * @throws IOException if the filesystem operation fails
+	 */
+	@Test
+	public void refusesHarnessJunctionOnPermitCreate() throws IOException
+	{
+		try (TestJvmScope jvm = new TestJvmScope();
+			TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "cat-results-")).toRealPath();
+			Path slot = Files.createDirectories(root.resolve("slots/d1"));
+			Path outside = Files.createDirectories(root.resolve("outside"));
+			Path junction = slot.resolve("claude");
+			WindowsJunctions.create(junction, outside);
+			NestedSessionManager manager = openPermitted(jvm, slot, "s-1");
+
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+				() -> manager.create("claude"));
+
+			requireThat(refusal.getMessage(), "message").contains(junction.toString());
 			try (Stream<Path> written = Files.list(outside))
 			{
 				requireThat(written.toList(), "written").isEmpty();

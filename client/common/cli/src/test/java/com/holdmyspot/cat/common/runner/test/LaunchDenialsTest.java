@@ -108,6 +108,68 @@ public final class LaunchDenialsTest
 	}
 
 	/**
+	 * Verifies that a launch that denies reading a path refuses a session folder that passes a Windows junction when the
+	 * junction, or a folder above it, is named by its Windows short name, also when the names below the junction do not
+	 * exist yet.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void refusesJunctionByShortName() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path base = cleanup.add(Files.createTempDirectory("launch-denials-")).toRealPath();
+			Path denied = Files.createDirectory(base.resolve("private"));
+			Path target = Files.createDirectories(base.resolve("target/session"));
+			WindowsJunctions.create(base.resolve("longjunctionname"), target.getParent());
+			Path folder = Files.createDirectory(base.resolve("longfoldername"));
+			WindowsJunctions.create(folder.resolve("junction"), target.getParent());
+			// The short names that Windows gives the first such names in a directory, on a volume that makes short names
+			Path shortJunction = base.resolve("LONGJU~1");
+			Path shortFolder = base.resolve("LONGFO~1");
+			if (!Files.isDirectory(shortJunction) || !Files.isDirectory(shortFolder))
+				throw new SkipException("The file system gives the names in " + base + " no short names");
+
+			for (Path junction : List.of(shortJunction, shortFolder.resolve("junction")))
+			{
+				for (Path session : List.of(junction, junction.resolve("missing/session")))
+				{
+					expectThrows(SessionRefusedException.class, () -> LaunchDenials.of(List.of(denied), CatDenials.NONE,
+						ParentPolicy.UNSANDBOXED, session));
+				}
+			}
+		}
+	}
+
+	/**
+	 * Verifies that a launch that denies reading a path refuses a session folder that passes a symbolic link to a folder
+	 * beside it whose name differs only in letter case, also when the names below the link do not exist yet.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void refusesLinkToCaseSibling() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path base = cleanup.add(Files.createTempDirectory("launch-denials-")).toRealPath();
+			Path denied = Files.createDirectory(base.resolve("private"));
+			Path target = Files.createDirectory(base.resolve("session"));
+			Path link = base.resolve("Session");
+			if (Files.exists(link))
+				throw new SkipException("The file system of " + base + " ignores letter case");
+			Files.createSymbolicLink(link, target);
+
+			for (Path session : List.of(link, link.resolve("missing/session")))
+			{
+				expectThrows(SessionRefusedException.class, () -> LaunchDenials.of(List.of(denied), CatDenials.NONE,
+					ParentPolicy.UNSANDBOXED, session));
+			}
+		}
+	}
+
+	/**
 	 * Verifies that a launch that denies reading a path accepts a session folder that is named by its Windows short name,
 	 * also when the names below it do not exist yet.
 	 *
