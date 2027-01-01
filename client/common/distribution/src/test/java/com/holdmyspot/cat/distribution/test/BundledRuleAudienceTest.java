@@ -443,7 +443,9 @@ public final class BundledRuleAudienceTest
 					contains("write its path literally, or write each variable in it as `\"${NAME:?}\"`").
 					contains("rm -rf -- \"${S:?}\"/\"${c:?}\"-clone").
 					contains("rm -rf -- \"${DIR:?}\"/*").
-					contains("run the command first and write the path it printed literally");
+					contains("run the command first and write the path it printed literally").
+						contains("refuses to approve an `rm` command, with or without `-r`").
+						doesNotContain("neither does removing one named file");
 			}
 			// Windows quotes the directory, because Git Bash drops each backslash of an unquoted path
 			for (Platform platform : List.of(Platform.LINUX_X64, Platform.WINDOWS_X64))
