@@ -21,8 +21,8 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 /**
  * Resolves the paths of a sandbox policy to the files that the operating system would reach through them, so that two
  * paths that name the same file through a symbolic link or a {@code ..} name compare equal, finds the folders whose
- * writers can change where such a link leads, resolves a path only if it passes no link, and tells whether an entry is
- * a link.
+ * writers can change where such a link leads, finds the link that a path passes, resolves a path only if it passes no
+ * link, and tells whether an entry is a link.
  */
 public final class RealPaths
 {
@@ -91,10 +91,10 @@ public final class RealPaths
 	}
 
 	/**
-	 * Resolves a path that passes no link. A path passes a link if one of its existing parts is one, as
-	 * {@link #isLink(Path)} reports, or if {@link #resolve(Path)} returns a path that differs from it in more than the
-	 * spelling of its names. Names that the file system stores in another spelling, such as a Windows short name or other
-	 * letter case on a case-insensitive file system, are no link.
+	 * Resolves a path that passes no link. A path passes a link if {@link #findPassedLink(Path)} finds one, or if
+	 * {@link #resolve(Path)} returns a path that differs from it in more than the spelling of its names. Names that the
+	 * file system stores in another spelling, such as a Windows short name or other letter case on a case-insensitive
+	 * file system, are no link.
 	 *
 	 * @param path an absolute path
 	 * @return the path as {@link #resolve(Path)} returns it, or empty if {@code path} passes a link
@@ -109,17 +109,79 @@ public final class RealPaths
 		// Each part is asked too, because comparing with the resolved path can miss a link: toRealPath() leaves a junction
 		// unresolved on some Windows volumes, and Windows compares paths without regard to letter case, which a
 		// case-sensitive folder distinguishes
-		for (Path part = path; part.getParent() != null; part = part.getParent())
-		{
-			if (isLink(part))
-				return Optional.empty();
-		}
+		if (findPassedLink(path).isPresent())
+			return Optional.empty();
 
 		// A path that is equal as written must not be respelled: macOS lists each parent folder to respell a path, which
 		// fails below a folder that may be entered but not listed
 		if (resolved.equals(path) || spellAsStored(resolved).equals(spellAsStored(path)))
 			return Optional.of(resolved);
 		return Optional.empty();
+	}
+
+	/**
+	 * Finds the outermost existing part of a path that is a link. A symbolic link is one. An entry that Java reports as
+	 * "other" than a file, a directory or a symbolic link, such as a Windows junction or mounted volume, is one too,
+	 * unless it is still reported as "other" when links are followed and has the same real path whether or not they are
+	 * followed, as a folder of Windows ProjFS or of a cloud storage provider does. Such an entry whose target or real
+	 * path cannot be read is a link.
+	 *
+	 * @param path an absolute path
+	 * @return the link, or empty if no existing part of {@code path} is one
+	 * @throws NullPointerException     if {@code path} is null
+	 * @throws IllegalArgumentException if {@code path} is relative
+	 * @throws IOException              if the attributes of a part itself cannot be read
+	 */
+	public static Optional<Path> findPassedLink(Path path) throws IOException
+	{
+		requireThat(path, "path").isNotNull();
+		requireThat(path.isAbsolute(), "path.isAbsolute()").isTrue();
+		// Outermost first, so that the parts above a tested part are no links: a link above a part also changes the part's
+		// real path
+		for (int count = 1; count <= path.getNameCount(); ++count)
+		{
+			Path part = path.getRoot().resolve(path.subpath(0, count));
+			if (isPassedLink(part))
+				return Optional.of(part);
+		}
+		return Optional.empty();
+	}
+
+	/**
+	 * Indicates whether an entry below folders that are no links is a link, as {@link #findPassedLink(Path)} defines.
+	 *
+	 * @param part an absolute path
+	 * @return {@code true} if the entry is a link; {@code false} if it is no link or does not exist
+	 * @throws IOException if the attributes of the entry itself cannot be read
+	 */
+	private static boolean isPassedLink(Path part) throws IOException
+	{
+		BasicFileAttributes attributes;
+		try
+		{
+			attributes = Files.readAttributes(part, BasicFileAttributes.class, LinkOption.NOFOLLOW_LINKS);
+		}
+		catch (NoSuchFileException _)
+		{
+			return false;
+		}
+		if (attributes.isSymbolicLink())
+			return true;
+		if (!attributes.isOther())
+			return false;
+		// Windows reports as "other" each reparse point that is no symbolic link: a junction and a mounted volume, which
+		// lead to a folder elsewhere, and also a folder of ProjFS or of a storage provider, which holds its own content
+		try
+		{
+			// The paths are compared as text, because Windows compares paths without regard to letter case
+			boolean leadsNowhereElse = Files.readAttributes(part, BasicFileAttributes.class).isOther() &&
+				part.toRealPath().toString().equals(part.toRealPath(LinkOption.NOFOLLOW_LINKS).toString());
+			return !leadsNowhereElse;
+		}
+		catch (IOException _)
+		{
+			return true;
+		}
 	}
 
 	/**
@@ -227,7 +289,9 @@ public final class RealPaths
 	}
 
 	/**
-	 * Indicates whether an entry is a symbolic link or another kind of link, such as a Windows junction.
+	 * Indicates whether an entry is a symbolic link or another kind of link, such as a Windows junction. Every entry that
+	 * Java reports as "other" than a file, a directory or a symbolic link counts, so unlike
+	 * {@link #findPassedLink(Path)} this also counts a folder of Windows ProjFS or of a cloud storage provider.
 	 *
 	 * @param entry the entry
 	 * @return {@code true} if the entry is a link; {@code false} if it is a file or a directory or does not exist

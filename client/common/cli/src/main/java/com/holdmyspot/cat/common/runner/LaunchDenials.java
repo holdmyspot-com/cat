@@ -151,11 +151,22 @@ public final class LaunchDenials
 
 		// A link that is left unresolved, or that changes only letter case on Windows, leaves no other folder to name
 		Path target = RealPaths.resolve(given);
-		String found = "A symbolic link moved the folder " + given + " to " + target;
-		if (target.equals(given))
-			found = "A link was put on the path of the folder " + given;
-		throw new SessionRefusedException(found + " after CAT chose it for this session. CAT does not start the session, " +
-			"because the link could let it read what is denied. Remove the link and start the session again.");
+		String reached = "";
+		if (!target.equals(given))
+			reached = " The folder's path reaches " + target + ".";
+		Optional<Path> link = RealPaths.findPassedLink(given);
+		if (link.isPresent())
+		{
+			throw new SessionRefusedException("CAT does not start the session, because the path of the folder " + given +
+				" passes " + link.get() + ", which could let the session read what is denied: it is a link, a junction or a " +
+				"mounted volume, or CAT cannot read where it leads." + reached + " Use a path that passes none of these, " +
+				"such as by moving the folder; for a mounted volume, use its drive letter. Remove " + link.get() +
+				" only if it is a link or a junction that you did not create.");
+		}
+		// No part is a link when looked for again: the link was removed since, or only the resolved path showed one
+		throw new SessionRefusedException("CAT does not start the session, because the path of the folder " + given +
+			" passed a link, a junction or a mounted volume when CAT checked it, which could let the session read what is " +
+			"denied." + reached + " Start the session again. If CAT refuses it again, use a path that passes none of these.");
 	}
 
 	/**

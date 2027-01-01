@@ -3,6 +3,7 @@ package com.holdmyspot.cat.common.runner.policy.test;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 import static org.testng.Assert.expectThrows;
 
+import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.runner.policy.RealPaths;
 import java.io.IOException;
@@ -11,6 +12,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
+import org.testng.SkipException;
 import org.testng.annotations.Test;
 
 /**
@@ -49,6 +52,23 @@ public final class RealPathsTest
 			expectThrows(FileSystemException.class, () -> RealPaths.findLinkFolders(pastLimit));
 			expectThrows(FileSystemException.class, () -> RealPaths.findLinkFolders(loop));
 		}
+	}
+
+	/**
+	 * Verifies that a path passes no link when one of its parts is neither a file, a directory nor a symbolic link and
+	 * leads nowhere else. The device file {@code /dev/null} stands for a folder of Windows ProjFS or of a cloud storage
+	 * provider: Java reports each of them as "other", as it does a junction, but none of them leads to another file.
+	 *
+	 * @throws IOException if the path cannot be read
+	 */
+	@Test
+	public void acceptsDeviceFileThatIsNoLink() throws IOException
+	{
+		if (Platform.current().isWindows())
+			throw new SkipException("Windows has no /dev/null");
+		Path device = Path.of("/dev/null");
+
+		requireThat(RealPaths.resolveUnlessLinked(device), "resolved").isEqualTo(Optional.of(device));
 	}
 
 	/**

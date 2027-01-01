@@ -1,8 +1,10 @@
 package com.holdmyspot.cat.common.runner.test;
 
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
+import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.testng.Assert.expectThrows;
 
+import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.runner.CatDenials;
 import com.holdmyspot.cat.common.runner.LaunchDenials;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
@@ -154,18 +156,75 @@ public final class LaunchDenialsTest
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Path base = cleanup.add(Files.createTempDirectory("launch-denials-")).toRealPath();
-			Path denied = Files.createDirectory(base.resolve("private"));
-			Path target = Files.createDirectory(base.resolve("session"));
-			Path link = base.resolve("Session");
-			if (Files.exists(link))
+			Files.createFile(base.resolve("case"));
+			if (Files.exists(base.resolve("Case")))
 				throw new SkipException("The file system of " + base + " ignores letter case");
-			Files.createSymbolicLink(link, target);
+			requireRefusesLinkToCaseSibling(base);
+		}
+	}
 
-			for (Path session : List.of(link, link.resolve("missing/session")))
-			{
-				expectThrows(SessionRefusedException.class, () -> LaunchDenials.of(List.of(denied), CatDenials.NONE,
-					ParentPolicy.UNSANDBOXED, session));
-			}
+	/**
+	 * Verifies that a launch that denies reading a path refuses a session folder that passes a symbolic link to a folder
+	 * beside it whose name differs only in letter case, in a Windows folder that tells names apart by their letter case.
+	 * Windows compares paths without regard to letter case, so only the test of each part of the path finds this link.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void refusesCaseSiblingLinkOnWindows() throws IOException
+	{
+		if (!Platform.current().isWindows())
+			throw new SkipException("Only Windows compares paths without regard to letter case");
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path base = cleanup.add(Files.createTempDirectory("launch-denials-")).toRealPath();
+			Fsutil.enableCaseSensitivity(base);
+			requireRefusesLinkToCaseSibling(base);
+		}
+	}
+
+	/**
+	 * Creates the folder {@code session} and a link {@code Session} to it, and requires that a launch that denies reading
+	 * a path refuses a session folder that passes the link.
+	 *
+	 * @param base an empty folder that tells names apart by their letter case
+	 * @throws IOException if the fixture cannot be created
+	 */
+	private static void requireRefusesLinkToCaseSibling(Path base) throws IOException
+	{
+		Path denied = Files.createDirectory(base.resolve("private"));
+		Path target = Files.createDirectory(base.resolve("session"));
+		Path link = Files.createSymbolicLink(base.resolve("Session"), target);
+
+		for (Path session : List.of(link, link.resolve("missing/session")))
+		{
+			expectThrows(SessionRefusedException.class, () -> LaunchDenials.of(List.of(denied), CatDenials.NONE,
+				ParentPolicy.UNSANDBOXED, session));
+		}
+	}
+
+	/**
+	 * Verifies that the refusal of a session folder names the outermost link that the folder's path passes, not a link
+	 * below it, and advises removing that link only if the user did not create it.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void namesLinkThatItRefuses() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path base = cleanup.add(Files.createTempDirectory("launch-denials-")).toRealPath();
+			Path denied = Files.createDirectory(base.resolve("private"));
+			Path target = Files.createDirectory(base.resolve("target"));
+			Files.createSymbolicLink(target.resolve("inner"), Files.createDirectory(base.resolve("elsewhere")));
+			Path link = Files.createSymbolicLink(base.resolve("link"), target);
+			Path session = link.resolve("inner/missing");
+
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+				() -> LaunchDenials.of(List.of(denied), CatDenials.NONE, ParentPolicy.UNSANDBOXED, session));
+			requireThat(refusal.getMessage(), "message").contains("passes " + link + ", ").
+				contains("Remove " + link + " only if");
 		}
 	}
 
@@ -193,6 +252,36 @@ public final class LaunchDenialsTest
 				LaunchDenials denials = LaunchDenials.of(List.of(denied), CatDenials.NONE, ParentPolicy.UNSANDBOXED,
 					session);
 				requireThat(denials.covers(denied), "covers").isTrue();
+			}
+		}
+	}
+
+	/**
+	 * Runs {@code fsutil}, the Windows file system utility.
+	 */
+	private static final class Fsutil
+	{
+		/**
+		 * Makes a folder tell the names of its entries apart by their letter case. Skips the running test if
+		 * {@code fsutil} refuses.
+		 *
+		 * @param folder an empty folder on Windows
+		 * @throws SkipException if {@code fsutil} ends with a failure
+		 * @throws IOException   if {@code fsutil} cannot be started or its output cannot be read
+		 */
+		static void enableCaseSensitivity(Path folder) throws IOException
+		{
+			ProcessBuilder builder = new ProcessBuilder("fsutil.exe", "file", "setCaseSensitiveInfo", folder.toString(),
+				"enable").redirectErrorStream(true);
+			try (Process process = builder.start())
+			{
+				String output = new String(process.getInputStream().readAllBytes(), UTF_8);
+				int exitCode = process.onExit().join().exitValue();
+				if (exitCode != 0)
+				{
+					throw new SkipException("fsutil did not make " + folder + " case-sensitive and ended with exit code " +
+						exitCode + ": " + output);
+				}
 			}
 		}
 	}
