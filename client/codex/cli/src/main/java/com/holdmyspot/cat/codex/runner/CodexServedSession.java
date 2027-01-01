@@ -36,6 +36,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import tools.jackson.core.JacksonException;
@@ -135,7 +136,8 @@ public final class CodexServedSession
 	 * that a thread on Codex's shared background server has the latest turn policy that its rollout records, and is
 	 * refused once that process has ended, even when another process has taken its identifier. A refusal of a path in
 	 * Claude Code's CAT folders, which the session's sandbox must not let its commands write, says so, why, and how
-	 * the user adds the denials.
+	 * the user adds the denials. On Windows, a sandbox selection is checked against the read denials of every policy
+	 * that the source has returned.
 	 *
 	 * @param reader    reads the session's policy
 	 * @param processes tells whether the session's Codex process still runs
@@ -158,6 +160,13 @@ public final class CodexServedSession
 		requireThat(platform, "platform").isNotNull();
 		return new ParentPolicySource()
 		{
+			/**
+			 * Each distinct policy that {@link #read} has returned. The snapshots of a
+			 * {@code ChildBound} are among them, and they still bound a request after the session's policy has changed, so
+			 * a sandbox selection is checked against all of them.
+			 */
+			private final Set<ParentPolicy> returnedPolicies = ConcurrentHashMap.newKeySet();
+
 			@Override
 			public String harnessName()
 			{
@@ -174,7 +183,9 @@ public final class CodexServedSession
 			public ParentPolicy read(Optional<String> askingThread) throws IOException, PolicyRefusal
 			{
 				requireThat(askingThread, "askingThread").isNotNull();
-				return reader.readForCommand(running(), askingThread);
+				ParentPolicy policy = reader.readForCommand(running(), askingThread);
+				returnedPolicies.add(policy);
+				return policy;
 			}
 
 			@Override
@@ -194,7 +205,7 @@ public final class CodexServedSession
 				throws IOException, PolicyRefusal
 			{
 				requireThat(askingThread, "askingThread").isNotNull();
-				return reader.readSandboxSelection(running(), askingThread, platform);
+				return reader.readSandboxSelection(running(), askingThread, platform, List.copyOf(returnedPolicies));
 			}
 
 			@Override

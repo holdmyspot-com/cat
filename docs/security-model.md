@@ -1611,11 +1611,12 @@ Where the settings decide:
 	Codex session that CAT starts holds the `[windows] sandbox`, `[windows] allow_mxc` and `[features] prefer_mxc` that
 	apply to the session that started it, from its configuration files, its profile and its `-c` overrides, so that Codex
 	picks the new session's implementation from the same settings. Those settings decide whether the new session is
-	denied what the asking session is denied reading. So when the asking session's sandbox denies it reading a path, CAT
-	refuses the request if the asking session's commands can change, or create, a configuration file or requirements file
-	that it reads the settings from, or can move a folder above such a file, and names the file. This includes the
-	`.codex/config.toml` of a trusted project, so a session that is denied a read and whose commands may write its trusted
-	project folder gets no new Codex session. CAT never sets `mxc` itself. CAT refuses to start a Codex child session on
+	denied what the asking session is denied reading. So when the asking session's sandbox denies it reading a path, or
+	denied it one when the request server read it earlier, CAT refuses the request if the asking session's commands can
+	change, or create, a configuration file or requirements file that it reads the settings from, or can move a folder
+	above such a file, and names the file. This includes the `.codex/config.toml` of a trusted project, so a session that
+	is denied a read and whose commands may write its trusted project folder gets no new Codex session. CAT never sets
+	`mxc` itself. CAT refuses to start a Codex child session on
 	native Windows when no layer sets `[windows] sandbox` and the requirements set neither `[windows] require_mxc` nor
 	`allowed_sandbox_implementations`, and its message asks for `[windows] sandbox`. CAT's reason is that Codex then runs
 	the session read-only and rejects every command; that is CAT's understanding of Codex, not a behaviour that CAT's

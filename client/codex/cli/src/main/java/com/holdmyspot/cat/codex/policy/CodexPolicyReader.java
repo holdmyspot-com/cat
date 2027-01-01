@@ -207,27 +207,32 @@ public final class CodexPolicyReader
 	 * from the configuration files alone.
 	 * <p>
 	 * On Windows, these settings choose the implementation that enforces the read denials of a session that this one
-	 * asks for. So when this session's own policy denies a read there, this session's commands must be unable to change
-	 * or create any file that the configuration is read from, or to put another file in its place by moving a folder
-	 * above it. This includes a trusted project folder's configuration file.
+	 * asks for. So when this session's own policy, or an earlier policy that still bounds what the session asks for,
+	 * denies a read there, the commands of each of those policies must be unable to change or create any file that the
+	 * configuration is read from, or to put another file in its place by moving a folder above it. This includes a
+	 * trusted project folder's configuration file.
 	 *
-	 * @param session  the session
-	 * @param threadId the thread that asks, or empty for the session's main thread
-	 * @param platform the platform that the session runs on
+	 * @param session         the session
+	 * @param threadId        the thread that asks, or empty for the session's main thread
+	 * @param platform        the platform that the session runs on
+	 * @param earlierPolicies the policies that earlier readings of the session gave and that still bound what it asks
+	 *                        for
 	 * @return each setting that the configuration sets, by dotted name, and its value as TOML spells a string or a
 	 *   boolean; empty if it sets none
 	 * @throws NullPointerException if any argument is null
 	 * @throws IOException          if a file cannot be read
 	 * @throws PolicyRefusal        if the configuration cannot be read safely; on Windows, also if the session's policy
-	 *                              cannot be read safely, or it denies a read and the session's commands may change,
-	 *                              create or replace a file that the configuration is read from
+	 *                              cannot be read safely, or that policy or an earlier one denies a read and the
+	 *                              commands of one of them may change, create or replace a file that the configuration
+	 *                              is read from
 	 */
-	public Map<String, String> readSandboxSelection(CodexSession session, Optional<String> threadId, Platform platform)
-		throws IOException, PolicyRefusal
+	public Map<String, String> readSandboxSelection(CodexSession session, Optional<String> threadId, Platform platform,
+		List<ParentPolicy> earlierPolicies) throws IOException, PolicyRefusal
 	{
 		requireThat(session, "session").isNotNull();
 		requireThat(threadId, "threadId").isNotNull();
 		requireThat(platform, "platform").isNotNull();
+		requireThat(earlierPolicies, "earlierPolicies").isNotNull();
 		VersionDifferences differences = detected.reading(versionFacts(session, threadId));
 		List<String> arguments = codexArguments(session);
 		if (CodexCommandLine.runsSharedServer(arguments, differences.selection()))
@@ -239,8 +244,14 @@ public final class CodexPolicyReader
 		if (platform.isWindows())
 		{
 			PolicyReading reading = readSession(session, threadId, differences);
-			if (!reading.policy().readDenials().isEmpty())
-				requireImmovableSources(configuration.possibleSources(), reading.claims());
+			boolean deniesRead = !reading.policy().readDenials().isEmpty() ||
+				earlierPolicies.stream().anyMatch(earlier -> !earlier.readDenials().isEmpty());
+			if (deniesRead)
+			{
+				List<ParentPolicy> claims = new ArrayList<>(reading.claims());
+				claims.addAll(earlierPolicies);
+				requireImmovableSources(configuration.possibleSources(), claims);
+			}
 		}
 		JsonNode merged = configuration.merged();
 		Map<String, String> selection = new TreeMap<>();

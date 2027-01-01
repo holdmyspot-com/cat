@@ -23,6 +23,7 @@ import com.holdmyspot.cat.common.runner.policy.HostAccess;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
 import com.holdmyspot.cat.common.runner.policy.ProcessDescription;
+import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -313,6 +314,32 @@ public final class CodexServerPolicyTest extends ParentPolicySourceContract
 	}
 
 	/**
+	 * Verifies that a Windows session gets no new session while its commands could put another configuration file in
+	 * the place of its trusted project's one, when only an earlier reading of its policy, which the server's bound
+	 * still holds, denies a read.
+	 *
+	 * @throws IOException             if the fixture cannot be created
+	 * @throws SessionRefusedException if the server refuses, as the test expects
+	 */
+	@Test(expectedExceptions = SessionRefusedException.class,
+		expectedExceptionsMessageRegExp = "(?s).*so they could move [^\\n]*config\\.toml.*")
+	public void snapshotDenialKeepsFilesChecked() throws IOException, SessionRefusedException
+	{
+		// Requirement: R-I19
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = new Fixture(cleanup.add(Files.createTempDirectory("codex-server-policy")));
+			fixture.onWindows();
+			fixture.deniedRead();
+			ChildBound bound = new ChildBound(fixture.source(Optional.of(CODEX_START))).
+				snapshot(fixture.project.resolveSibling("codex-plugin"));
+			fixture.writableTrustedProject();
+
+			bound.sandboxRefusal(Optional.empty(), Optional.empty());
+		}
+	}
+
+	/**
 	 * Verifies that the server refuses to read a policy once the session's Codex process has ended, even
 	 * when another process has taken its identifier.
 	 *
@@ -586,6 +613,12 @@ public final class CodexServerPolicyTest extends ParentPolicySourceContract
 		private final Path project;
 		private final Path system;
 		private final Path slashTmp;
+		/**
+		 * The platform of the session's machine, which decides whether the policy source checks the session's
+		 * configuration files for a sandbox selection. It is the platform of the machine that runs the test unless
+		 * {@link #onWindows} makes it Windows.
+		 */
+		private Platform platform = Platform.current();
 
 		/**
 		 * Creates the files.
@@ -646,6 +679,53 @@ public final class CodexServerPolicyTest extends ParentPolicySourceContract
 				network_access = true
 				writable_roots = [%s]
 				""".formatted(String.join(", ", quoted)));
+		}
+
+		/**
+		 * Makes the session run on Windows.
+		 */
+		void onWindows()
+		{
+			platform = Platform.WINDOWS_X64;
+		}
+
+		/**
+		 * Rewrites the session's configuration so that it trusts the project and lets the commands read every file
+		 * except those of the project's {@code secret} folder, and write none.
+		 *
+		 * @throws IOException if the folder or the file cannot be written
+		 */
+		void deniedRead() throws IOException
+		{
+			Path secret = Files.createDirectories(project.resolve("secret"));
+			Files.writeString(home.resolve(".codex/config.toml"), """
+				default_permissions = "dev"
+				[permissions.dev]
+				extends = ":read-only"
+				[permissions.dev.filesystem]
+				"%s" = "none"
+				[permissions.dev.network]
+				enabled = true
+				[projects."%s"]
+				trust_level = "trusted"
+				""".formatted(TomlStrings.escape(secret.toString()), TomlStrings.escape(project.toString())));
+		}
+
+		/**
+		 * Rewrites the session's configuration so that it trusts the project, lets the commands write it and denies no
+		 * read.
+		 *
+		 * @throws IOException if the file cannot be written
+		 */
+		void writableTrustedProject() throws IOException
+		{
+			Files.writeString(home.resolve(".codex/config.toml"), """
+				sandbox_mode = "workspace-write"
+				[sandbox_workspace_write]
+				network_access = true
+				[projects."%s"]
+				trust_level = "trusted"
+				""".formatted(TomlStrings.escape(project.toString())));
 		}
 
 		/**
@@ -774,7 +854,7 @@ public final class CodexServerPolicyTest extends ParentPolicySourceContract
 			CodexPolicyReader reader = new CodexPolicyReader(new CodexSystemFiles(CodexSystemFolder.at(system),
 				List.of(system.resolve("managed.plist")), slashTmp), CodexParentSession.codexReporting(version));
 			return CodexServedSession.policySource(reader, processes, new ProcessIdentity(CODEX_PID, CODEX_START),
-				session, project.resolveSibling("codex-plugin"), Platform.current());
+				session, project.resolveSibling("codex-plugin"), platform);
 		}
 	}
 

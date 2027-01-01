@@ -287,7 +287,7 @@ public final class CodexParentSession
 	 */
 	public Map<String, String> readSandboxSelection(String... arguments) throws IOException, PolicyRefusal
 	{
-		return reader().readSandboxSelection(session(arguments), Optional.empty(), platform);
+		return reader().readSandboxSelection(session(arguments), Optional.empty(), platform, List.of());
 	}
 
 	/**
