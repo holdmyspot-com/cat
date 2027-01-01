@@ -80,8 +80,8 @@ public final class CodexCuratedPluginCacheTest
 			requireThat(Files.readString(child.resolve("plugin.md")), "catalog").isEqualTo("catalog");
 			requireThat(Files.isRegularFile(child.resolve(".git/objects/info/alternates")), "sharesParentObjects").
 				isTrue();
-			requireThat(new Git(child).run("rev-parse", "--symbolic-full-name", "HEAD").strip(), "checkedOut").
-				isEqualTo("HEAD");
+			String checkedOut = GitWorkTrees.inTestRepository(child).run("rev-parse", "--symbolic-full-name", "HEAD").strip();
+			requireThat(checkedOut, "checkedOut").isEqualTo("HEAD");
 			requireThat(new Git(child).run("rev-parse", "HEAD").strip(), "revision").isEqualTo(verified);
 		}
 	}
@@ -105,8 +105,9 @@ public final class CodexCuratedPluginCacheTest
 			Map<String, String> environment = childEnvironment(root);
 			Path hooks = Files.createDirectory(root.resolve("hooks"));
 			programs.writeProgram(hooks.resolve("post-checkout"), "post-checkout");
-			new Git(root).run("config", "--file", Path.of(environment.get("HOME"), ".gitconfig").toString(),
-				"core.hooksPath", hooks.toString());
+			Path userConfiguration = Path.of(environment.get("HOME"), ".gitconfig");
+			GitWorkTrees.inTestRepository(root).run("config", "--file", userConfiguration.toString(), "core.hooksPath",
+				hooks.toString());
 			Path isolatedHome = root.resolve("isolated");
 
 			boolean seeded = CodexCuratedPluginCache.seed(parentHome, isolatedHome, environment,

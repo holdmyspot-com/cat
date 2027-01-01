@@ -193,9 +193,7 @@ final class RepositoryPrograms
 
 	/**
 	 * Refuses an {@code init} that would write a repository whose configuration Git might not read when it lists the
-	 * configured hooks, so that a hook that it defines could run: one whose files exist without a {@code HEAD}, or a
-	 * separate Git folder that exists. The files are {@code .git}, or with {@code --bare} the {@code config} and
-	 * {@code commondir} of the folder that the command runs in.
+	 * configured hooks, so that a hook that it defines could run: one whose {@code .git} exists without a {@code HEAD}.
 	 *
 	 * @param command the {@code init} command, whose directory is the folder that it runs in
 	 * @throws IOException if the command would write such a repository
@@ -203,35 +201,13 @@ final class RepositoryPrograms
 	private static void requireInspectableTarget(ProcessBuilder command) throws IOException
 	{
 		Path folder = command.directory().toPath();
-		Path gitFolder;
-		boolean holdsRepositoryFiles;
-		if (command.command().contains("--bare"))
-		{
-			gitFolder = folder;
-			holdsRepositoryFiles = Files.exists(folder.resolve("config")) || Files.exists(folder.resolve("commondir"));
-		}
-		else
-		{
-			gitFolder = folder.resolve(".git");
-			holdsRepositoryFiles = Files.exists(gitFolder, LinkOption.NOFOLLOW_LINKS);
-		}
-		boolean lacksHead = holdsRepositoryFiles && !Files.exists(gitFolder.resolve("HEAD"));
+		Path gitFolder = folder.resolve(".git");
+		boolean lacksHead = Files.exists(gitFolder, LinkOption.NOFOLLOW_LINKS) && !Files.exists(gitFolder.resolve("HEAD"));
 		if (lacksHead)
 		{
 			throw new IOException("Refusing to run Git in " + folder + ": " + gitFolder + " has repository files but no " +
 				"HEAD, so Git might not read its configuration before \"init\" and CAT cannot turn off the hooks that it " +
 				"defines. Use an empty folder.");
-		}
-		for (String argument : command.command())
-		{
-			if (!argument.startsWith("--separate-git-dir="))
-				continue;
-			Path separate = folder.resolve(argument.substring(argument.indexOf('=') + 1));
-			if (Files.exists(separate, LinkOption.NOFOLLOW_LINKS))
-			{
-				throw new IOException("Refusing to run Git in " + folder + ": " + separate + " exists, and CAT cannot turn " +
-					"off the hooks that a configuration there defines. Name a folder that does not exist.");
-			}
 		}
 	}
 

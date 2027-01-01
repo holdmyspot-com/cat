@@ -44,7 +44,7 @@ enum AllowedSubcommand
 	 * checkout: {@code --quiet} leaves out the list, and {@code submodule.recurse=false} keeps the checkout out of
 	 * submodules.
 	 */
-	CHECKOUT("checkout", List.of("--detach", "--quiet"), List.of(), "--quiet"),
+	CHECKOUT("checkout", List.of("--detach"), List.of(), "--quiet"),
 	/**
 	 * Starts no program that the source repository names, because only a repository in a local folder is read: the
 	 * {@code file} protocol is the only one allowed, and Git takes {@code uploadpack.packObjectsHook} only from
@@ -57,17 +57,17 @@ enum AllowedSubcommand
 	COMMIT_TREE("commit-tree", List.of(), List.of("-m"), "--no-gpg-sign"),
 	/**
 	 * Starts an editor for the {@code edit} command of Git 2.46 and later: the first word that is not an option must be
-	 * a variable's name, which holds a "." as no command's name does.
+	 * a variable's name, which holds a "." as no command's name does. CAT also lists the names of one file's settings,
+	 * which starts no program, with {@code --file <file> --no-includes --name-only --list -z}: these options are accepted
+	 * only all together, in this order, with no other word.
 	 */
-	CONFIG("config",
-		List.of("--get", "--global", "--list", "--local", "--name-only", "--no-includes", "--unset", "-z"),
-		List.of("--file")),
+	CONFIG("config", List.of("--get"), List.of()),
 	/**
 	 * Starts external diff programs ({@code --no-ext-diff}), text converters ({@code --no-textconv}), filters, which are
 	 * replaced, and a submodule's programs: {@code --ignore-submodules=dirty} and {@code diff.submodule=short}. "dirty",
 	 * unlike "all", still reports a changed submodule commit.
 	 */
-	DIFF("diff", List.of("--name-only", "--no-color", "--no-ext-diff"), List.of(),
+	DIFF("diff", List.of("--no-color", "--no-ext-diff"), List.of(),
 		"--ignore-submodules=dirty", "--no-ext-diff", "--no-textconv"),
 	/**
 	 * Starts filters, which are replaced. CAT passes {@code --no-filters}, with which it starts none.
@@ -78,7 +78,7 @@ enum AllowedSubcommand
 	 * It must initialize the folder that it runs in, so a command passes no other folder, because CAT reads the
 	 * configured hooks from that one.
 	 */
-	INIT("init", List.of("--bare", "--quiet", "--separate-git-dir=", "-q"), List.of()),
+	INIT("init", List.of("--quiet"), List.of()),
 	/**
 	 * Starts no further program in the forms that CAT runs it, which read no file content, also with
 	 * {@code --literal-pathspecs} before it.
@@ -91,10 +91,9 @@ enum AllowedSubcommand
 	 */
 	LS_TREE("ls-tree", List.of("-r", "-z"), List.of()),
 	/**
-	 * With {@code -u}, starts filters, which are replaced, and would change the files of submodules, which
-	 * {@code submodule.recurse=false} switches off.
+	 * Starts no further program: without {@code -u}, which is not listed, it changes no file of the work tree.
 	 */
-	READ_TREE("read-tree", List.of("--reset", "-u"), List.of()),
+	READ_TREE("read-tree", List.of(), List.of()),
 	/**
 	 * Starts filters, which are replaced, and would change the files of submodules, which
 	 * {@code submodule.recurse=false} switches off.
@@ -111,8 +110,8 @@ enum AllowedSubcommand
 	 * reads for a name such as {@code :file}.
 	 */
 	REV_PARSE("rev-parse",
-		List.of("--absolute-git-dir", "--git-common-dir", "--git-dir", "--is-inside-work-tree", "--path-format=", "--quiet",
-			"--show-cdup", "--show-toplevel", "--symbolic-full-name", "--verify"),
+		List.of("--absolute-git-dir", "--git-common-dir", "--is-inside-work-tree", "--path-format=", "--quiet",
+			"--show-cdup", "--show-toplevel", "--verify"),
 		List.of()),
 	/**
 	 * Starts text converters ({@code --no-textconv}) and the program that checks a signature
@@ -124,7 +123,7 @@ enum AllowedSubcommand
 	 * Starts filters, which are replaced, and a submodule's programs: {@code --ignore-submodules=dirty} and
 	 * {@code status.submoduleSummary=false}.
 	 */
-	STATUS("status", List.of("--branch", "--porcelain", "--porcelain=", "--untracked-files=", "-z"), List.of(),
+	STATUS("status", List.of("--porcelain", "--untracked-files=", "-z"), List.of(),
 		"--ignore-submodules=dirty"),
 	/**
 	 * Starts filters, which are replaced.
@@ -138,9 +137,9 @@ enum AllowedSubcommand
 	 * Its {@code add} would check files out with the filters that the new work tree's configuration names, which can
 	 * differ from the ones that CAT reads, such as through {@code includeIf "gitdir:..."}: a command must pass
 	 * {@code --no-checkout}. Its {@code remove} without {@code --force} runs {@code status} in the work tree, also inside
-	 * submodules: a command must pass that option. Only {@code add}, {@code list}, {@code prune} and {@code remove} run.
+	 * submodules: a command must pass that option. Only {@code add}, {@code prune} and {@code remove} run.
 	 */
-	WORKTREE("worktree", List.of("--detach", "--force", "--no-checkout", "--porcelain", "--quiet"), List.of()),
+	WORKTREE("worktree", List.of("--detach", "--force", "--no-checkout"), List.of()),
 	/**
 	 * Starts no further program.
 	 */
@@ -280,6 +279,9 @@ enum AllowedSubcommand
 	 */
 	private void requireListedOptions(List<String> command, int subcommandIndex)
 	{
+		if (this == CONFIG && listsSettingNames(command.subList(subcommandIndex + 1, command.size())))
+			return;
+
 		Set<String> passed = new HashSet<>();
 		List<String> operands = new ArrayList<>();
 		int index = subcommandIndex + 1;
@@ -335,10 +337,10 @@ enum AllowedSubcommand
 		String verb = "";
 		if (subcommandIndex + 1 < command.size())
 			verb = command.get(subcommandIndex + 1);
-		if (!List.of("add", "list", "prune", "remove").contains(verb))
+		if (!List.of("add", "prune", "remove").contains(verb))
 		{
-			throw refusal(command, "CAT runs only \"git worktree add\", \"list\", \"prune\" and \"remove\", with " +
-				"that word directly after \"worktree\".");
+			throw refusal(command, "CAT runs only \"git worktree add\", \"prune\" and \"remove\", with that word " +
+				"directly after \"worktree\".");
 		}
 		if (verb.equals("add") && !passed.contains("--no-checkout"))
 		{
@@ -365,8 +367,28 @@ enum AllowedSubcommand
 		String names = "none";
 		if (!listed.isEmpty())
 			names = String.join(", ", listed);
+		String settingNameList = "";
+		if (this == CONFIG)
+		{
+			settingNameList = " It also passes \"--file <file> --no-includes --name-only --list -z\", only all together " +
+				"and with no other word.";
+		}
 		return "CAT does not pass \"" + option + "\" to \"git " + word + "\". The options that it passes, each written " +
-			"in full, are: " + names + ".";
+			"in full, are: " + names + "." + settingNameList;
+	}
+
+	/**
+	 * Indicates whether the words after {@code config} are the ones with which CAT lists the names of one file's
+	 * settings.
+	 *
+	 * @param words the words after {@code config}
+	 * @return {@code true} if they are {@code --file}, a file and then {@code --no-includes --name-only --list -z}
+	 */
+	private static boolean listsSettingNames(List<String> words)
+	{
+		List<String> wordsAfterFile = List.of("--no-includes", "--name-only", "--list", "-z");
+		return words.size() > 2 && words.getFirst().equals("--file") &&
+			words.subList(2, words.size()).equals(wordsAfterFile);
 	}
 
 	/**

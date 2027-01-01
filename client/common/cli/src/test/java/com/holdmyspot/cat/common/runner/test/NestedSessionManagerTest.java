@@ -1923,7 +1923,7 @@ public final class NestedSessionManagerTest
 	{
 		Path repository = Files.createDirectories(project.resolve(name));
 		Path store = Files.createDirectories(project.resolve("stores")).resolve(name);
-		new Git(repository).run("init", "--quiet", "--separate-git-dir=" + store);
+		GitWorkTrees.inTestRepository(repository).run("init", "--quiet", "--separate-git-dir=" + store);
 		Files.writeString(repository.resolve(".git"), "gitdir: ../stores/" + name + "\n");
 		Files.writeString(repository.resolve(file), "removed");
 		commit(repository, "add");
@@ -2766,7 +2766,7 @@ public final class NestedSessionManagerTest
 				if (way.startsWith("submodule"))
 					repository = Files.createDirectory(project.resolve("sub"));
 				Path gitFolder = root.resolve("outside-git");
-				new Git(repository).run("init", "--quiet", "--separate-git-dir=" + gitFolder);
+				GitWorkTrees.inTestRepository(repository).run("init", "--quiet", "--separate-git-dir=" + gitFolder);
 				writeWithheldHistory(repository);
 				if (way.endsWith("link"))
 				{
@@ -2973,7 +2973,7 @@ public final class NestedSessionManagerTest
 			Path project = Files.createDirectories(root.resolve("project"));
 			Path denied = Files.createDirectories(project.resolve("private"));
 			Path store = Files.createDirectories(project.resolve("stores")).resolve("private");
-			new Git(denied).run("init", "--quiet", "--separate-git-dir=" + store);
+			GitWorkTrees.inTestRepository(denied).run("init", "--quiet", "--separate-git-dir=" + store);
 			Files.writeString(denied.resolve("key.txt"), WITHHELD_CONTENT);
 			commit(denied, "add");
 			NestedSessionManager manager = new NestedSessionManager(jvm.fileLocks(), root.resolve("results"),
@@ -3002,7 +3002,8 @@ public final class NestedSessionManagerTest
 			Path origin = Files.createDirectories(root.resolve("origin"));
 			Path project = Files.createDirectories(root.resolve("project"));
 			// A Git folder apart from its working tree is a bare repository's folder
-			new Git(origin).run("init", "--quiet", "--separate-git-dir=" + project.resolve("mirror.git"));
+			GitWorkTrees.inTestRepository(origin).
+				run("init", "--quiet", "--separate-git-dir=" + project.resolve("mirror.git"));
 			Files.writeString(origin.resolve("key.txt"), WITHHELD_CONTENT);
 			commit(origin, "add");
 			Path notes = Files.writeString(project.resolve("notes.txt"), "notes");
@@ -3577,7 +3578,7 @@ public final class NestedSessionManagerTest
 				case "bare repository" ->
 				{
 					Path mirror = Files.createDirectories(project.resolve("mirror.git"));
-					new Git(mirror).run("init", "--bare", "--quiet");
+					GitWorkTrees.inTestRepository(mirror).run("init", "--bare", "--quiet");
 					writeAlternates(mirror, "../../donor/.git/objects");
 				}
 				case ".git file" ->
@@ -3585,7 +3586,7 @@ public final class NestedSessionManagerTest
 					Path repository = Files.createDirectories(project.resolve("linked"));
 					// Outside the project, so that only the .git file leads to it
 					Path gitFolder = root.resolve("external");
-					new Git(repository).run("init", "--quiet", "--separate-git-dir=" + gitFolder);
+					GitWorkTrees.inTestRepository(repository).run("init", "--quiet", "--separate-git-dir=" + gitFolder);
 					Files.writeString(repository.resolve(".git"), "gitdir: " + gitFolder + "\n");
 					writeAlternates(gitFolder, store.toString());
 				}
@@ -4411,7 +4412,7 @@ public final class NestedSessionManagerTest
 	private static Path writeSeparateUnstagedRepository(Path repository, Path store, String pointer) throws IOException
 	{
 		Files.createDirectories(repository);
-		new Git(repository).run("init", "--quiet", "--separate-git-dir=" + store);
+		GitWorkTrees.inTestRepository(repository).run("init", "--quiet", "--separate-git-dir=" + store);
 		Files.writeString(repository.resolve(".git"), "gitdir: " + pointer + "\n");
 		return writeUnstagedFile(repository);
 	}

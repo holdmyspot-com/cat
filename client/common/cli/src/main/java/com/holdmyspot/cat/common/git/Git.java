@@ -45,11 +45,11 @@ import java.util.concurrent.Future;
  * {@code --git-dir=.git} by {@code cat-file}, {@code hash-object} and {@code ls-tree}; {@code --work-tree=.} by these
  * six; and {@code --no-replace-objects} by these six except {@code hash-object}. After the subcommand and before
  * {@code --}, each accepts only the options that CAT passes to it, each written in full; the failure for another option
- * names the accepted ones. A {@code config} names a variable, not a command such as {@code edit}. A {@code worktree}
- * command is {@code add} with {@code --no-checkout}, {@code list}, {@code prune} or {@code remove} with
- * {@code --force}. An {@code init} passes no folder and no existing separate Git folder. It is refused in a folder
- * whose {@code .git} exists without a {@code HEAD}, such as in a linked work tree, and with {@code --bare} in one that
- * holds {@code config} or {@code commondir} without a {@code HEAD}. Any other command fails before Git starts.
+ * names the accepted ones. A {@code config} names a variable, not a command such as {@code edit}; the one exception
+ * lists the names of a file's settings with exactly {@code --file <file> --no-includes --name-only --list -z}. A
+ * {@code worktree} command is {@code add} with {@code --no-checkout}, {@code prune} or {@code remove} with
+ * {@code --force}. An {@code init} passes no folder. It is refused in a folder whose {@code .git} exists without a
+ * {@code HEAD}, such as in a linked work tree. Any other command fails before Git starts.
  * <p>
  * {@code commit} does not run, because Git runs further commands after it that the repository's state selects;
  * {@code write-tree}, {@code commit-tree} and {@code update-ref} record a commit. No command opens an editor or signs

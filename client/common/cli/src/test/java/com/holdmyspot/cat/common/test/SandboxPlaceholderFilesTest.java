@@ -49,7 +49,7 @@ public final class SandboxPlaceholderFilesTest
 				throw new SkipException("The file system has no POSIX modes, and no such sandbox runs on it");
 			Path repository = Files.createDirectories(root.resolve("repository"));
 			Git git = new Git(repository);
-			git.run("init", "-q");
+			git.run("init", "--quiet");
 			Path untracked = readOnly(repository.resolve(".claude/settings.json"), "");
 			Path ignored = readOnly(repository.resolve(".bashrc"), "");
 			Files.writeString(repository.resolve(".gitignore"), ".bashrc\n");
@@ -90,7 +90,7 @@ public final class SandboxPlaceholderFilesTest
 				throw new SkipException("The file system has no POSIX modes, and no such sandbox runs on it");
 			Path repository = Files.createDirectories(root.resolve("repository"));
 			Git git = new Git(repository);
-			git.run("init", "-q");
+			git.run("init", "--quiet");
 			Path tracked = Files.writeString(repository.resolve("tracked.md"), "");
 			git.run("add", "tracked.md");
 			PortableFiles.setReadOnly(tracked);

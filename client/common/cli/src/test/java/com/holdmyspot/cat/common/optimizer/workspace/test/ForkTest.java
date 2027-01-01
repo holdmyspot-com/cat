@@ -353,12 +353,11 @@ public final class ForkTest
 			Path base = repository(root);
 			Path campaign = base.resolve(CAMPAIGNS + "/c1");
 			Fork.create(base, campaign, Set.of(), Yielding.fileReplacer(), REGISTRAR);
-			Git git = new Git(base);
-			requireThat(worktreeCount(git), "worktreesBefore").isEqualTo(2L);
+			requireThat(worktreeCount(base), "worktreesBefore").isEqualTo(2L);
 
 			new ForksContract(new GitForks(Yielding.fileReplacer(), REGISTRAR), base, campaign).
 				removesExistingWorktree();
-			requireThat(worktreeCount(git), "worktreesAfter").isEqualTo(1L);
+			requireThat(worktreeCount(base), "worktreesAfter").isEqualTo(1L);
 		}
 	}
 
@@ -449,9 +448,9 @@ public final class ForkTest
 			new ForksContract(new GitForks(Yielding.fileReplacer(), REGISTRAR), base, campaign).
 				recreatesDeletedWorktree(created);
 
-			requireThat(registeredWorktrees(new Git(base)), "worktrees").
+			requireThat(registeredWorktrees(base), "worktrees").
 				isEqualTo(List.of(base.toRealPath(), campaign.resolve("worktree").toRealPath()));
-			requireThat(prunable(new Git(base)), "prunable").isEqualTo(0L);
+			requireThat(prunable(base), "prunable").isEqualTo(0L);
 		}
 	}
 
@@ -483,12 +482,12 @@ public final class ForkTest
 			fork.workspace().reconnectWorktree(working);
 
 			requireThat(commonDirectory(copiedWorktree), "commonAfter").isEqualTo(copy.resolve(".git").toRealPath());
-			requireThat(registeredWorktrees(new Git(copy)), "copiedWorktrees").
+			requireThat(registeredWorktrees(copy), "copiedWorktrees").
 				isEqualTo(List.of(copy.toRealPath(), copiedWorktree.toRealPath()));
-			requireThat(prunable(new Git(copy)), "copiedPrunable").isEqualTo(0L);
+			requireThat(prunable(copy), "copiedPrunable").isEqualTo(0L);
 			requireThat(commonDirectory(campaign.resolve("worktree")), "originalCommon").
 				isEqualTo(base.resolve(".git").toRealPath());
-			requireThat(registeredWorktrees(new Git(base)), "originalWorktrees").
+			requireThat(registeredWorktrees(base), "originalWorktrees").
 				isEqualTo(List.of(base.toRealPath(), campaign.resolve("worktree").toRealPath()));
 			requireThat(fork.workspace().scanWorktree().entries(), "worktreeEntries").
 				isEqualTo(working.snapshot().entries());
@@ -521,7 +520,7 @@ public final class ForkTest
 			fork.workspace().reconnectWorktree(working);
 
 			requireThat(commonDirectory(copiedWorktree), "common").isEqualTo(copy.resolve(".git").toRealPath());
-			requireThat(registeredWorktrees(new Git(copy)), "worktrees").
+			requireThat(registeredWorktrees(copy), "worktrees").
 				isEqualTo(List.of(copy.toRealPath(), copiedWorktree.toRealPath()));
 			requireThat(fork.workspace().scanWorktree().entries(), "worktreeEntries").
 				isEqualTo(working.snapshot().entries());
@@ -582,14 +581,13 @@ public final class ForkTest
 			Path base = repository(root);
 			Fork.create(base, base.resolve(CAMPAIGNS + "/c1"), Set.of(), Yielding.fileReplacer(), REGISTRAR);
 			Path moved = Files.move(base, root.resolve("moved"));
-			Git git = new Git(moved);
-			requireThat(prunable(git), "prunableBefore").isEqualTo(1L);
+			requireThat(prunable(moved), "prunableBefore").isEqualTo(1L);
 			Path campaign = moved.resolve(CAMPAIGNS + "/c1");
 
 			new GitForks(Yielding.fileReplacer(), REGISTRAR).remove(moved, campaign);
 
 			requireThat(Files.exists(campaign.resolve("worktree"), NOFOLLOW_LINKS), "worktreeExists").isFalse();
-			requireThat(registeredWorktrees(git), "worktrees").isEqualTo(List.of(moved.toRealPath()));
+			requireThat(registeredWorktrees(moved), "worktrees").isEqualTo(List.of(moved.toRealPath()));
 		}
 	}
 
@@ -620,14 +618,14 @@ public final class ForkTest
 	/**
 	 * Returns the worktrees that a repository registers, its main worktree first.
 	 *
-	 * @param git the repository's Git
+	 * @param repository a work tree of the repository
 	 * @return the worktrees' real paths
 	 * @throws IOException if Git fails or a worktree does not exist
 	 */
-	private static List<Path> registeredWorktrees(Git git) throws IOException
+	private static List<Path> registeredWorktrees(Path repository) throws IOException
 	{
 		List<Path> worktrees = new ArrayList<>();
-		for (String line : git.lines("worktree", "list", "--porcelain"))
+		for (String line : GitWorkTrees.inTestRepository(repository).lines("worktree", "list", "--porcelain"))
 		{
 			if (line.startsWith("worktree "))
 				worktrees.add(Path.of(line.substring("worktree ".length())).toRealPath());
@@ -639,26 +637,28 @@ public final class ForkTest
 	 * Returns how many worktrees of a repository Git reports as prunable, because their links name a location that
 	 * does not exist.
 	 *
-	 * @param git the repository's Git
+	 * @param repository a work tree of the repository
 	 * @return the count
 	 * @throws IOException if Git fails
 	 */
-	private static long prunable(Git git) throws IOException
+	private static long prunable(Path repository) throws IOException
 	{
-		return git.lines("worktree", "list", "--porcelain").stream().filter(line -> line.startsWith("prunable")).
+		return GitWorkTrees.inTestRepository(repository).lines("worktree", "list", "--porcelain").stream().
+			filter(line -> line.startsWith("prunable")).
 			count();
 	}
 
 	/**
 	 * Returns how many worktrees a repository records, its main worktree included.
 	 *
-	 * @param git the repository's Git
+	 * @param repository a work tree of the repository
 	 * @return the count
 	 * @throws IOException if Git fails
 	 */
-	private static long worktreeCount(Git git) throws IOException
+	private static long worktreeCount(Path repository) throws IOException
 	{
-		return git.lines("worktree", "list", "--porcelain").stream().filter(line -> line.startsWith("worktree ")).
+		return GitWorkTrees.inTestRepository(repository).lines("worktree", "list", "--porcelain").stream().
+			filter(line -> line.startsWith("worktree ")).
 			count();
 	}
 
@@ -689,13 +689,13 @@ public final class ForkTest
 				requireThat(Files.readString(worktree.resolve("ignored.md"), UTF_8), "participant").
 					isEqualTo(Files.readString(base.resolve("ignored.md"), UTF_8));
 				requireThat(prepared.ignoreNotice(), "ignoreNotice").isEmpty();
-				requireThat(worktreeCount(git), "registeredWorktrees").isEqualTo(2L);
+				requireThat(worktreeCount(base), "registeredWorktrees").isEqualTo(2L);
 			}
 			finally
 			{
 				forks.remove(base, scratch);
 			}
-			requireThat(worktreeCount(git), "remainingWorktrees").isEqualTo(1L);
+			requireThat(worktreeCount(base), "remainingWorktrees").isEqualTo(1L);
 			requireThat(Files.readString(ignoreFile(base), UTF_8), "gitignore").isEqualTo(ignoreBefore);
 			requireThat(Files.readString(excludeFile(base), UTF_8), "exclude").isEqualTo(excludeBefore);
 			requireThat(git.lines("status", "--porcelain", "--untracked-files=all"), "status").isEmpty();
@@ -730,8 +730,10 @@ public final class ForkTest
 			MarkerPrograms.addAttributes(base, "prompt.md diff=converted");
 			git.run("config", "diff.converted.textconv", programs.copyingCommand("textconv"));
 			String conditional = root.resolve("conditional").toString();
-			git.run("config", "--file", conditional, "filter.linked.clean", programs.copyingCommand("linked-clean"));
-			git.run("config", "--file", conditional, "filter.linked.smudge", programs.copyingCommand("linked-smudge"));
+			Git unrestricted = GitWorkTrees.inTestRepository(base);
+			unrestricted.run("config", "--file", conditional, "filter.linked.clean", programs.copyingCommand("linked-clean"));
+			unrestricted.run("config", "--file", conditional, "filter.linked.smudge",
+				programs.copyingCommand("linked-smudge"));
 			git.run("config", "includeIf.gitdir:**/worktrees/**.path", conditional);
 			MarkerPrograms.addAttributes(base, ".gitignore filter=linked");
 			programs.nameAsMonitor(submodule);
@@ -941,7 +943,7 @@ public final class ForkTest
 
 			expectThrows(IOException.class, () -> REGISTRAR.add(base, campaign));
 
-			requireThat(worktreeCount(git), "registeredWorktrees").isEqualTo(1L);
+			requireThat(worktreeCount(base), "registeredWorktrees").isEqualTo(1L);
 			requireThat(Files.exists(campaign.resolve("worktree"), NOFOLLOW_LINKS), "worktree").isFalse();
 		}
 	}
@@ -1068,7 +1070,6 @@ public final class ForkTest
 		{
 			Path root = cleanup.add(Files.createTempDirectory("cat-fork-"));
 			Path base = repository(root);
-			Git git = new Git(base);
 			Path external = writeFile(root.resolve("external/shared.md"), "shared", READ_WRITE);
 
 			Fork fork = Fork.create(base, base.resolve(CAMPAIGNS + "/c1"), Set.of(Path.of("ignored.md"), external),
@@ -1076,14 +1077,15 @@ public final class ForkTest
 
 			Path worktreeDirectory = base.resolve(CAMPAIGNS + "/c1/worktree");
 			// The base is listed first, with its commit on the line that starts with "HEAD "
-			List<String> worktrees = git.lines("worktree", "list", "--porcelain");
+			List<String> worktrees = GitWorkTrees.inTestRepository(base).lines("worktree", "list", "--porcelain");
 			requireThat(worktrees.stream().filter(line -> line.startsWith("worktree ")).count(), "worktrees").
 				isEqualTo(2L);
 			String head = worktrees.stream().filter(line -> line.startsWith("HEAD ")).findFirst().orElseThrow().
 				substring("HEAD ".length());
 			// The branch header names the checked-out commit and the branch. The only change is the recorded base's
 			// .gitignore, which holds the lines that CAT appended to the base
-			List<String> worktreeStatus = new Git(worktreeDirectory).lines("status", "--porcelain=v2", "--branch");
+			List<String> worktreeStatus = GitWorkTrees.inTestRepository(worktreeDirectory).
+				lines("status", "--porcelain=v2", "--branch");
 			requireThat(worktreeStatus.subList(0, 2), "worktreeStatus").
 				isEqualTo(List.of("# branch.oid " + head, "# branch.head (detached)"));
 			requireThat(worktreeStatus.size(), "worktreeStatus.size").isEqualTo(3);
@@ -1264,7 +1266,6 @@ public final class ForkTest
 		{
 			Path root = cleanup.add(Files.createTempDirectory("cat-fork-"));
 			Path base = repository(root);
-			Git git = new Git(base);
 			Path external = writeFile(root.resolve("external/shared.md"), "shared", READ_WRITE);
 			Path campaign = base.resolve(CAMPAIGNS + "/c1");
 			Path blocker = writeFile(campaign.resolve("worktree-external"), "not a directory", READ_WRITE);
@@ -1282,7 +1283,7 @@ public final class ForkTest
 			{
 				// Expected
 			}
-			requireThat(git.lines("worktree", "list"), "worktrees").size().isEqualTo(1);
+			requireThat(GitWorkTrees.inTestRepository(base).lines("worktree", "list"), "worktrees").size().isEqualTo(1);
 			requireThat(Files.exists(campaign.resolve("worktree")), "worktreeExists").isFalse();
 			requireThat(Files.exists(campaign.resolve("fork")), "forkExists").isFalse();
 			requireThat(Files.readString(ignoreFile(base), UTF_8), "gitignore").isEqualTo("ignored.md\n" + IGNORE_LINES);
@@ -1291,7 +1292,7 @@ public final class ForkTest
 			Fork.create(base, campaign, Set.of(external), Yielding.fileReplacer(), REGISTRAR);
 
 			requireThat(campaign.resolve("worktree"), "worktree").isDirectory();
-			requireThat(git.lines("worktree", "list"), "retryWorktrees").size().isEqualTo(2);
+			requireThat(GitWorkTrees.inTestRepository(base).lines("worktree", "list"), "retryWorktrees").size().isEqualTo(2);
 		}
 	}
 
@@ -1309,7 +1310,6 @@ public final class ForkTest
 		{
 			Path root = cleanup.add(Files.createTempDirectory("cat-fork-"));
 			Path base = repository(root);
-			Git git = new Git(base);
 			Path campaign = base.resolve(CAMPAIGNS + "/c1");
 			Path foreign = writeFile(campaign.resolve("worktree/foreign.txt"), "not CAT's", READ_WRITE);
 
@@ -1322,7 +1322,7 @@ public final class ForkTest
 			{
 				requireThat(e.getMessage(), "message").contains("worktree");
 			}
-			requireThat(git.lines("worktree", "list"), "worktrees").size().isEqualTo(1);
+			requireThat(GitWorkTrees.inTestRepository(base).lines("worktree", "list"), "worktrees").size().isEqualTo(1);
 			requireThat(Files.exists(campaign.resolve("fork")), "forkExists").isFalse();
 			requireThat(Files.readString(foreign, UTF_8), "foreign").isEqualTo("not CAT's");
 			Files.delete(foreign);

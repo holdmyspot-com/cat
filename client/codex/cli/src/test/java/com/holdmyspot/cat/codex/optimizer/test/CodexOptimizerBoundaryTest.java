@@ -266,9 +266,9 @@ public final class CodexOptimizerBoundaryTest
 				Path created = Files.createFile(earlier.resolve("git"));
 				requireThat(created.toFile().setExecutable(true), "setExecutable").isTrue();
 
-				expectThrows(IOException.class, () -> git.status("rev-parse", "--git-dir"));
+				expectThrows(IOException.class, () -> git.status("rev-parse", "--git-common-dir"));
 			}
-			expectThrows(IOException.class, () -> git.status("rev-parse", "--git-dir"));
+			expectThrows(IOException.class, () -> git.status("rev-parse", "--git-common-dir"));
 
 			requireThat(started, "started").isEqualTo(List.of(bin.resolve("git").toString(), "git"));
 		}
@@ -299,7 +299,7 @@ public final class CodexOptimizerBoundaryTest
 			{
 				boundary.validate(new Command.Continue("campaign-1"));
 
-				expectThrows(IOException.class, () -> git.status("rev-parse", "--git-dir"));
+				expectThrows(IOException.class, () -> git.status("rev-parse", "--git-common-dir"));
 			}
 
 			requireThat(started, "started").isEqualTo(List.of("git"));
@@ -368,7 +368,7 @@ public final class CodexOptimizerBoundaryTest
 				Path created = Files.createFile(earlier.resolve("git"));
 				requireThat(created.toFile().setExecutable(true), "setExecutable").isTrue();
 
-				expectThrows(IOException.class, () -> git.status("rev-parse", "--git-dir"));
+				expectThrows(IOException.class, () -> git.status("rev-parse", "--git-common-dir"));
 				requireThat(boundary.codexProgram(), "program").isEqualTo(bin.resolve("codex").toString());
 			}
 

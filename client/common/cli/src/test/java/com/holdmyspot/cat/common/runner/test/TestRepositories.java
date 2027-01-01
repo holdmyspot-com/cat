@@ -52,7 +52,7 @@ final class TestRepositories
 		Files.writeString(project.resolve(".gitignore"), "/.cat/sessions/\n");
 		git.run("add", "--all");
 		GitWorkTrees.commit(project, "initial");
-		return git;
+		return GitWorkTrees.inTestRepository(project);
 	}
 
 	/**

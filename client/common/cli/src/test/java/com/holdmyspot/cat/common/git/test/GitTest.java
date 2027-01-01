@@ -59,7 +59,7 @@ public final class GitTest
 		{
 			Git git = repository(cleanup);
 
-			int status = git.status("rev-parse", "--git-dir");
+			int status = git.status("rev-parse", "--git-common-dir");
 
 			requireThat(status, "status").isEqualTo(0);
 		}
@@ -98,7 +98,7 @@ public final class GitTest
 		{
 			Git git = repository(cleanup);
 
-			Git.Outcome succeeded = git.outcome("rev-parse", "--git-dir");
+			Git.Outcome succeeded = git.outcome("rev-parse", "--git-common-dir");
 			Git.Outcome fatal = git.outcome("rev-parse", "--verify", "refs/heads/missing");
 
 			requireThat(succeeded.status(), "succeeded.status").isEqualTo(0);
@@ -267,7 +267,7 @@ public final class GitTest
 				throw new IOException("captured");
 			});
 
-			expectThrows(IOException.class, () -> git.run("rev-parse", "--git-dir"));
+			expectThrows(IOException.class, () -> git.run("rev-parse", "--git-common-dir"));
 
 			requireThat(observed.get().keySet(), "environmentNames").doesNotContain(variable).
 				contains("GIT_CONFIG_NOSYSTEM").contains("GIT_CONFIG_COUNT");
@@ -319,11 +319,11 @@ public final class GitTest
 
 			try (Git.ProgramChoice _ = Git.useProgram(chosen))
 			{
-				expectThrows(IOException.class, () -> git.status("rev-parse", "--git-dir"));
+				expectThrows(IOException.class, () -> git.status("rev-parse", "--git-common-dir"));
 				Thread.ofVirtual().start(() ->
-				expectThrows(IOException.class, () -> git.status("rev-parse", "--git-dir"))).join();
+				expectThrows(IOException.class, () -> git.status("rev-parse", "--git-common-dir"))).join();
 			}
-			expectThrows(IOException.class, () -> git.status("rev-parse", "--git-dir"));
+			expectThrows(IOException.class, () -> git.status("rev-parse", "--git-common-dir"));
 
 			requireThat(started, "started").isEqualTo(List.of(chosen.toString(), chosen.toString(), "git"));
 		}
@@ -373,11 +373,10 @@ public final class GitTest
 			Path alpha = repositories.workProjects().get("alpha");
 			Path beta = repositories.workProjects().get("beta");
 			Git alphaGit = new Git(alpha, environment, CodeLoadingVariables::start);
-			Git betaGit = new Git(beta, environment, CodeLoadingVariables::start);
 			alphaGit.run("config", "user.name", "Alpha only");
 			Files.writeString(alpha.resolve("source.txt"), "alpha edit");
 
-			int betaAlphaConfig = betaGit.status("config", "--local", "--get", "user.name");
+			int betaAlphaConfig = GitWorkTrees.inTestRepository(beta).status("config", "--local", "--get", "user.name");
 			requireThat(Files.readString(beta.resolve("source.txt")), "betaBytes").isEqualTo("dirty source");
 			requireThat(betaAlphaConfig, "betaDoesNotHaveAlphaConfig").isEqualTo(1);
 			requireThat(Files.readString(project.resolve("source.txt")), "parentBytes").isEqualTo("dirty source");
@@ -595,7 +594,8 @@ public final class GitTest
 				return CodeLoadingVariables.start(builder);
 			});
 			git.run("init", "--quiet");
-			git.run("config", "--global", "hook.global-hook.command", "marker");
+			Git.inCatRepository(directory, environment, CodeLoadingVariables::start).
+				run("config", "--global", "hook.global-hook.command", "marker");
 			git.run("config", "hook.local.hook.command", "marker");
 			git.run("config", "hook.local.hook.event", "pre-commit");
 			Files.writeString(directory.resolve("included.config"), "[hook \"included hook\"]\n\tevent = pre-commit\n",
@@ -643,9 +643,10 @@ public final class GitTest
 			git.run("init", "--quiet");
 			git.run("config", "hook.local.event", "pre-commit");
 
-			git.status("config", "--list");
+			git.status("config", "--get", "hook.local.event");
 
-			requireThat(observed.get(), "command").isEqualTo(List.of(Git.program(), "config", "--list"));
+			requireThat(observed.get(), "command").
+				isEqualTo(List.of(Git.program(), "config", "--get", "hook.local.event"));
 		}
 	}
 
@@ -895,8 +896,9 @@ public final class GitTest
 			Path root = cleanup.add(Files.createTempDirectory("cat-git-"));
 			Path project = projectWithSubmodule(root);
 			Git git = new Git(project);
+			Git setup = GitWorkTrees.inTestRepository(project);
 			for (String[] setting : settings)
-				git.run(setting);
+				setup.run(setting);
 			git.run("add", "--all");
 			GitWorkTrees.commit(project, "ignore the submodule");
 			GitWorkTrees.recordFiles(project.resolve("module"));
@@ -956,16 +958,17 @@ public final class GitTest
 			Path submodule = GitWorkTrees.create(folder);
 			Files.writeString(submodule.resolve("part.md"), "part", UTF_8);
 			GitWorkTrees.recordFiles(submodule);
-			git.run("config", "--file", ".gitmodules", "submodule.module.path", "module");
-			git.run("config", "--file", ".gitmodules", "submodule.module.ignore", "all");
+			Git setup = GitWorkTrees.inTestRepository(project);
+			setup.run("config", "--file", ".gitmodules", "submodule.module.path", "module");
+			setup.run("config", "--file", ".gitmodules", "submodule.module.ignore", "all");
 			git.run("add", "module", ".gitmodules");
 
 			requireThat(git.lines("status", "--porcelain"), "porcelain").contains("D  module/old.md");
-			requireThat(git.lines("diff", "--name-only", "HEAD"), "changedFiles").contains("module/old.md");
+			requireThat(git.lines("diff", "HEAD"), "changes").contains("diff --git a/module/old.md b/module/old.md");
 
 			GitWorkTrees.commit(project, "replace the folder");
-			requireThat(git.lines("diff", "--name-only", "HEAD~1", "HEAD", "--", "."), "committedFiles").
-				contains("module/old.md");
+			requireThat(git.lines("diff", "HEAD~1", "HEAD", "--", "."), "committedChanges").
+				contains("diff --git a/module/old.md b/module/old.md");
 		}
 	}
 
@@ -1178,8 +1181,8 @@ public final class GitTest
 
 	/**
 	 * Verifies that {@code init} is refused before Git starts where the folder that it would write holds a repository
-	 * without a {@code HEAD}, or where the separate Git folder that it names exists. Git does not read the configuration
-	 * there when CAT lists the configured hooks, so a hook that the configuration defines could run.
+	 * without a {@code HEAD}. Git does not read the configuration there when CAT lists the configured hooks, so a hook
+	 * that the configuration defines could run.
 	 *
 	 * @param existing  the file that the folder holds before the command, relative to the folder
 	 * @param arguments the command's arguments
@@ -1219,10 +1222,7 @@ public final class GitTest
 				// A file that names the repository's folder
 				{".git", new String[]{"init", "--quiet"}},
 				// Names the folder whose configuration the repository shares
-				{".git/commondir", new String[]{"init", "--quiet"}},
-				{"config", new String[]{"init", "--bare", "--quiet"}},
-				{"commondir", new String[]{"init", "--bare", "--quiet"}},
-				{"store/config", new String[]{"init", "--quiet", "--separate-git-dir=store"}}
+				{".git/commondir", new String[]{"init", "--quiet"}}
 			};
 	}
 
@@ -1286,7 +1286,30 @@ public final class GitTest
 				{new String[]{"config", "--", "edit"}},
 				// Each changes references that CAT does not name
 				{new String[]{"update-ref", "--stdin"}},
-				{new String[]{"update-ref", "-d", "HEAD"}}
+				{new String[]{"update-ref", "-d", "HEAD"}},
+				// CAT passes none of these
+				{new String[]{"config", "--global", "user.name", "name"}},
+				{new String[]{"config", "--list"}},
+				{new String[]{"config", "--local", "--get", "user.name"}},
+				{new String[]{"config", "--unset", "user.name"}},
+				{new String[]{"config", "--file", "file", "user.name"}},
+				// Lacks words of the list of a file's setting names, which CAT runs only with all of them
+				{new String[]{"config", "--file", "file", "--list"}},
+				{new String[]{"diff", "--name-only", "HEAD"}},
+				{new String[]{"init", "--bare"}},
+				{new String[]{"init", "--separate-git-dir=store"}},
+				{new String[]{"init", "-q"}},
+				{new String[]{"read-tree", "--reset", "HEAD"}},
+				{new String[]{"read-tree", "-u", "HEAD"}},
+				{new String[]{"rev-parse", "--git-dir"}},
+				{new String[]{"rev-parse", "--symbolic-full-name", "HEAD"}},
+				{new String[]{"status", "--branch"}},
+				{new String[]{"status", "--porcelain=v2"}},
+				{new String[]{"worktree", "prune", "--porcelain"}},
+				{new String[]{"worktree", "prune", "--quiet"}},
+				{new String[]{"worktree", "list"}},
+				// CAT passes "--quiet" to a checkout itself
+				{new String[]{"checkout", "--quiet", "HEAD"}}
 			};
 	}
 
@@ -1359,8 +1382,7 @@ public final class GitTest
 		return new Object[][]
 			{
 				{new String[]{"reset", "--quiet", "--hard", "HEAD~1"}},
-				{new String[]{"checkout", "--quiet", "--detach", "HEAD~1"}},
-				{new String[]{"read-tree", "--reset", "-u", "HEAD~1"}}
+				{new String[]{"checkout", "--detach", "HEAD~1"}}
 			};
 	}
 
