@@ -1621,8 +1621,9 @@ Where the settings decide:
 	`.codex/config.toml` of each folder at or above the working folder that Codex does not read but that is, or lies
 	below, a folder that the configuration trusts. A folder whose own entry says `untrusted` is left out. CAT refuses the
 	request if the commands can change or create such a file, or if the file sets one of these three settings. Remove the
-	setting from the file, or remove what marks the folder below it as a project root. CAT never sets `mxc` itself. CAT
-	refuses to start a Codex child session on
+	setting from the file, or remove what marks the folder below it as a project root. On the same conditions, CAT also
+	refuses to run a hook in Codex's sandbox, such as a hook of a prompt optimizer trial. CAT never sets `mxc` itself.
+	CAT refuses to start a Codex child session on
 	native Windows when no layer sets `[windows] sandbox` and the requirements set neither `[windows] require_mxc` nor
 	`allowed_sandbox_implementations`, and its message asks for `[windows] sandbox`. CAT's reason is that Codex then runs
 	the session read-only and rejects every command; that is CAT's understanding of Codex, not a behaviour that CAT's
