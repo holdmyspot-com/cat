@@ -793,6 +793,68 @@ public final class CodexHarnessHomeLaunchTest
 	}
 
 	/**
+	 * Verifies that the runner starts no session under Codex's {@code unelevated} Windows sandbox, which cannot deny a
+	 * read, while the asking session is denied reading a path, and that the refused launch creates no nested session.
+	 *
+	 * @throws IOException if a fixture cannot be created
+	 */
+	@Test(timeOut = 60_000)
+	public void unelevatedRefusesDeniedNewSession() throws IOException
+	{
+		// Requirement: R-I49
+		try (Launch launch = new Launch())
+		{
+			launch.sandboxed = true;
+			launch.platform = Platform.WINDOWS_X64;
+			launch.sandboxSelection = Map.of("windows.sandbox", "unelevated");
+			launch.policyDenials = List.of(launch.root.resolve("inherited-denial"));
+			Files.createDirectories(launch.results);
+			Map<String, String> before = snapshot(launch.results);
+
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+				() -> launch.start(launch.fakeCodex(true)));
+
+			requireThat(refusal.getMessage(), "message").contains("unelevated").contains("inherited-denial");
+			requireThat(snapshot(launch.results), "results").isEqualTo(before);
+		}
+	}
+
+	/**
+	 * Verifies that the runner resumes no session under Codex's {@code unelevated} Windows sandbox while the asking
+	 * session is denied reading a path, and that the refused resume changes nothing of the nested session.
+	 *
+	 * @throws IOException if a fixture cannot be created or the first launch fails
+	 */
+	@Test(timeOut = 60_000)
+	public void unelevatedRefusesDeniedResume() throws IOException
+	{
+		// Requirement: R-I49
+		try (Launch launch = new Launch())
+		{
+			launch.sandboxed = true;
+			launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+			Path sessionDirectory;
+			try (LiveNestedSession session = launch.start(launch.fakeCodex(true)))
+			{
+				launch.manager.recordHarnessSession(session.nestedSession(), THREAD);
+				sessionDirectory = session.nestedSession().directory();
+			}
+			Launch.endOwner(sessionDirectory);
+			launch.resumedSession = THREAD;
+			launch.platform = Platform.WINDOWS_X64;
+			launch.sandboxSelection = Map.of("windows.sandbox", "unelevated");
+			launch.policyDenials = List.of(launch.root.resolve("inherited-denial"));
+			Map<String, String> before = snapshot(launch.results);
+
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+				() -> launch.start(launch.fakeCodex(true)));
+
+			requireThat(refusal.getMessage(), "message").contains("unelevated").contains("inherited-denial");
+			requireThat(snapshot(launch.results), "results").isEqualTo(before);
+		}
+	}
+
+	/**
 	 * Verifies that a session neither starts nor resumes when the launch denies reading all of the project, of the
 	 * workspace or of a folder that holds them, while a denial that only CAT's own options name does not refuse it.
 	 *
@@ -5092,8 +5154,9 @@ public final class CodexHarnessHomeLaunchTest
 	}
 
 	/**
-	 * Returns the content of every file of a folder below its {@code sessions} directory, which the session's Codex
-	 * writes, and a marker for every directory and link.
+	 * Returns the content of every file of a folder, except those below its {@code sessions} directory, which the
+	 * session's Codex writes, and a marker for every directory and link. A file's content maps each of its bytes to one
+	 * character, so that a file that holds no text is compared too.
 	 *
 	 * @param folder the folder
 	 * @return the content by relative path, in path order
@@ -5115,7 +5178,7 @@ public final class CodexHarnessHomeLaunchTest
 				else if (Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS))
 					entries.put(name, "<directory>");
 				else
-					entries.put(name, Files.readString(path) + "|" + Files.getLastModifiedTime(path));
+					entries.put(name, Files.readString(path, ISO_8859_1) + "|" + Files.getLastModifiedTime(path));
 			}
 		}
 		return entries;
@@ -5253,6 +5316,16 @@ public final class CodexHarnessHomeLaunchTest
 		 * The session that the next start continues, or {@code null} to start a new one.
 		 */
 		private String resumedSession;
+		/**
+		 * The platform that the runner of the sessions that start is told that it runs on. A launch that the runner does
+		 * not refuse needs this machine's platform.
+		 */
+		private Platform platform = Platform.current();
+		/**
+		 * The settings by which the asking session selects how Codex implements the sandbox of the sessions that start,
+		 * by name, such as {@code windows.sandbox}.
+		 */
+		private Map<String, String> sandboxSelection = Map.of();
 		/**
 		 * The manager of the nested session that started last.
 		 */
@@ -5490,7 +5563,7 @@ public final class CodexHarnessHomeLaunchTest
 			commandLineDenials = options.deniedReads();
 			login = authentication.open(environment);
 			ChildPolicy bound = new ChildPolicy(List.of(root), List.of(), policyDenials, policyReallowances,
-				login.modelHosts(), false).withParentWrites(parentWrites);
+				login.modelHosts(), false).withParentWrites(parentWrites).withSandboxSelection(sandboxSelection);
 			if (!confiningFolders.isEmpty())
 				bound = bound.confinedTo(confiningFolders);
 			boolean usesHarnessHome = sandboxedInHarnessHome;
@@ -5504,8 +5577,8 @@ public final class CodexHarnessHomeLaunchTest
 				harnessHome = home;
 			if (requesterPolicy != null)
 				bound = requesterPolicy;
-			return new CodexRunner(Yielding.waiting(), artifact -> artifact, new PrintWriter(Writer.nullWriter())).
-				start(root.resolve("artifact"), project,
+			return new CodexRunner(Yielding.waiting(), artifact -> artifact, platform,
+				new PrintWriter(Writer.nullWriter())).start(root.resolve("artifact"), project,
 				workspace, List.of(), manager, executable, environment, "gpt-6-luna", "low", false, null, readOnlyEvidence,
 				options.deniedReads(), 0, false, sessionRequests, bound, policy -> reportedPolicy = policy,
 				extraPermissions, resumedSession, login, false, harnessHome, stubDirectory, null, options.catDenials());
