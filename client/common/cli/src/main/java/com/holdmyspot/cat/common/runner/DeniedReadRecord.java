@@ -31,17 +31,21 @@ import tools.jackson.databind.node.ObjectNode;
  * the record holds absolute paths.
  *
  * @param enforcesReads {@code true} if at every launch the session's commands could not read what the launch denied
- * @param denied        the files and folders that every launch denied the session reading
+ * @param denied        the files and folders that every launch denied the session reading, by its caller's denials or
+ *                      as login and key files
  * @param absent        the paths that a launch did not deny only because nothing was there, and that every other
  *                      launch denied
+ * @param hidden        the files and folders that every launch kept the session from reading: those of {@code denied}
+ *                      and those that only CAT's own options name, such as {@code --cat-folder-deny-read}
  * @param readable      the files and folders that a launch let the session read, also below a folder that it denied
  */
-record DeniedReadRecord(boolean enforcesReads, Set<Path> denied, Set<Path> absent, Set<Path> readable)
+record DeniedReadRecord(boolean enforcesReads, Set<Path> denied, Set<Path> absent, Set<Path> hidden,
+	Set<Path> readable)
 {
 	/**
 	 * A record that covers no path.
 	 */
-	static final DeniedReadRecord NOTHING = new DeniedReadRecord(false, Set.of(), Set.of(), Set.of());
+	static final DeniedReadRecord NOTHING = new DeniedReadRecord(false, Set.of(), Set.of(), Set.of(), Set.of());
 	/**
 	 * The version of the record's JSON form.
 	 */
@@ -54,6 +58,7 @@ record DeniedReadRecord(boolean enforcesReads, Set<Path> denied, Set<Path> absen
 	 * @param denied        the files and folders that every launch denied the session reading
 	 * @param absent        the paths that a launch did not deny only because nothing was there, and that every other
 	 *                      launch denied
+	 * @param hidden        the files and folders that every launch kept the session from reading
 	 * @param readable      the files and folders that a launch let the session read
 	 * @throws NullPointerException if any argument is null or contains null
 	 */
@@ -61,9 +66,11 @@ record DeniedReadRecord(boolean enforcesReads, Set<Path> denied, Set<Path> absen
 	{
 		requireThat(denied, "denied").isNotNull();
 		requireThat(absent, "absent").isNotNull();
+		requireThat(hidden, "hidden").isNotNull();
 		requireThat(readable, "readable").isNotNull();
 		denied = Set.copyOf(denied);
 		absent = Set.copyOf(absent);
+		hidden = Set.copyOf(hidden);
 		readable = Set.copyOf(readable);
 	}
 
@@ -73,13 +80,15 @@ record DeniedReadRecord(boolean enforcesReads, Set<Path> denied, Set<Path> absen
 	 * @param denied          the files and folders that the launch denies the session reading whether or not anything
 	 *                        is there
 	 * @param deniedIfPresent the files and folders that the launch denies the session reading only if something is there
+	 * @param catDenied       the files and folders that only CAT's own options name and that the launch keeps the session
+	 *                        from reading
 	 * @param readable        the files and folders that the launch lets the session read
 	 * @param enforcesReads   {@code true} if the session's commands cannot read what the launch denies
 	 * @return the record
 	 * @throws IOException if a symbolic link in a path cannot be read
 	 */
-	static DeniedReadRecord of(Collection<Path> denied, Collection<Path> deniedIfPresent, Collection<Path> readable,
-		boolean enforcesReads) throws IOException
+	static DeniedReadRecord of(Collection<Path> denied, Collection<Path> deniedIfPresent, Collection<Path> catDenied,
+		Collection<Path> readable, boolean enforcesReads) throws IOException
 	{
 		Set<Path> present = new LinkedHashSet<>();
 		for (Path path : denied)
@@ -94,10 +103,13 @@ record DeniedReadRecord(boolean enforcesReads, Set<Path> denied, Set<Path> absen
 				present.add(real);
 		}
 		absent.removeAll(present);
+		Set<Path> hidden = new LinkedHashSet<>(present);
+		for (Path path : catDenied)
+			hidden.add(resolve(path));
 		Set<Path> opened = new LinkedHashSet<>();
 		for (Path path : readable)
 			opened.add(resolve(path));
-		return new DeniedReadRecord(enforcesReads, present, absent, opened);
+		return new DeniedReadRecord(enforcesReads, present, absent, hidden, opened);
 	}
 
 	/**
@@ -125,13 +137,14 @@ record DeniedReadRecord(boolean enforcesReads, Set<Path> denied, Set<Path> absen
 			JsonNode content = JsonMapper.builder().build().readTree(text);
 			JsonNode version = content.path("format_version");
 			JsonNode enforcesReads = content.path("enforces_reads");
-			List<JsonNode> lists = Stream.of("paths", "absent_paths", "readable_paths").map(content::path).toList();
-			boolean isRecord = content.size() == 5 && version.isInt() && version.intValue() == FORMAT_VERSION &&
+			List<JsonNode> lists = Stream.of("paths", "absent_paths", "hidden_paths", "readable_paths").map(content::path).
+				toList();
+			boolean isRecord = content.size() == 6 && version.isInt() && version.intValue() == FORMAT_VERSION &&
 				enforcesReads.isBoolean() && lists.stream().allMatch(DeniedReadRecord::isPathList);
 			if (!isRecord)
 				return Optional.empty();
 			return Optional.of(new DeniedReadRecord(enforcesReads.booleanValue(), toPaths(lists.get(0)),
-				toPaths(lists.get(1)), toPaths(lists.get(2))));
+				toPaths(lists.get(1)), toPaths(lists.get(2)), toPaths(lists.get(3))));
 		}
 		catch (JacksonException | InvalidPathException _)
 		{
@@ -166,8 +179,8 @@ record DeniedReadRecord(boolean enforcesReads, Set<Path> denied, Set<Path> absen
 
 	/**
 	 * Returns the record's JSON form: an object with a {@code format_version} of {@code 1}, the boolean
-	 * {@code enforces_reads} and the arrays {@code paths}, {@code absent_paths} and {@code readable_paths}, whose paths
-	 * are written as the platform writes them.
+	 * {@code enforces_reads} and the arrays {@code paths}, {@code absent_paths}, {@code hidden_paths} and
+	 * {@code readable_paths}, whose paths are written as the platform writes them.
 	 *
 	 * @return the JSON form
 	 */
@@ -178,6 +191,7 @@ record DeniedReadRecord(boolean enforcesReads, Set<Path> denied, Set<Path> absen
 			put("enforces_reads", enforcesReads);
 		addPaths(content.putArray("paths"), denied);
 		addPaths(content.putArray("absent_paths"), absent);
+		addPaths(content.putArray("hidden_paths"), hidden);
 		addPaths(content.putArray("readable_paths"), readable);
 		return json.writeValueAsString(content);
 	}
@@ -201,17 +215,7 @@ record DeniedReadRecord(boolean enforcesReads, Set<Path> denied, Set<Path> absen
 	 */
 	DeniedReadRecord narrowedBy(DeniedReadRecord launch)
 	{
-		Set<Path> stillDenied = new LinkedHashSet<>();
-		for (Path path : denied)
-		{
-			if (isDenied(path, launch.denied, launch.readable))
-				stillDenied.add(path);
-		}
-		for (Path path : launch.denied)
-		{
-			if (isDenied(path, denied, readable))
-				stillDenied.add(path);
-		}
+		Set<Path> stillDenied = findStillCovered(denied, launch.denied, launch.readable);
 		Set<Path> stillAbsent = new LinkedHashSet<>();
 		for (Path path : absent)
 		{
@@ -224,9 +228,35 @@ record DeniedReadRecord(boolean enforcesReads, Set<Path> denied, Set<Path> absen
 				stillAbsent.add(path);
 		}
 		stillAbsent.removeAll(stillDenied);
+		Set<Path> stillHidden = findStillCovered(hidden, launch.hidden, launch.readable);
 		Set<Path> opened = new LinkedHashSet<>(readable);
 		opened.addAll(launch.readable);
-		return new DeniedReadRecord(enforcesReads && launch.enforcesReads, stillDenied, stillAbsent, opened);
+		return new DeniedReadRecord(enforcesReads && launch.enforcesReads, stillDenied, stillAbsent, stillHidden, opened);
+	}
+
+	/**
+	 * Returns what both the launches that this record covers and one more launch kept from the session.
+	 *
+	 * @param earlier       the files and folders that the launches of this record kept from the session
+	 * @param later         the files and folders that the other launch kept from the session
+	 * @param laterReadable the files and folders that the other launch let the session read
+	 * @return the paths of {@code earlier} that the other launch covers, and those of {@code later} that this record's
+	 *   launches covered
+	 */
+	private Set<Path> findStillCovered(Set<Path> earlier, Set<Path> later, Set<Path> laterReadable)
+	{
+		Set<Path> covered = new LinkedHashSet<>();
+		for (Path path : earlier)
+		{
+			if (isDenied(path, later, laterReadable))
+				covered.add(path);
+		}
+		for (Path path : later)
+		{
+			if (isDenied(path, earlier, readable))
+				covered.add(path);
+		}
+		return covered;
 	}
 
 	/**
@@ -242,15 +272,43 @@ record DeniedReadRecord(boolean enforcesReads, Set<Path> denied, Set<Path> absen
 	 */
 	boolean isSettled(Path target, Path path, Collection<Path> stillReadable)
 	{
+		return absent.contains(path) && Files.notExists(path, NOFOLLOW_LINKS) ||
+			isCovered(denied, target, path, stillReadable);
+	}
+
+	/**
+	 * Indicates whether a search for what only CAT's options deny can leave a path out, because every launch so far kept
+	 * the session from reading the path and everything below it, or the resume itself lets the session read the path,
+	 * inside the path that it denies.
+	 *
+	 * @param target        the real path that the resume denies
+	 * @param path          the real path, which is {@code target} or lies below it
+	 * @param stillReadable the real paths of the files and folders that the resume lets the session read
+	 * @return {@code true} if the search can leave {@code path} out
+	 */
+	boolean isHidden(Path target, Path path, Collection<Path> stillReadable)
+	{
+		return isCovered(hidden, target, path, stillReadable);
+	}
+
+	/**
+	 * Indicates whether folders that every launch denied cover a path and everything below it.
+	 *
+	 * @param folders       the files and folders that every launch denied the session reading
+	 * @param target        the real path that the resume denies
+	 * @param path          the real path, which is {@code target} or lies below it
+	 * @param stillReadable the real paths of the files and folders that the resume lets the session read
+	 * @return {@code true} if they cover it, or the resume lets the session read {@code path} inside {@code target}
+	 */
+	private boolean isCovered(Set<Path> folders, Path target, Path path, Collection<Path> stillReadable)
+	{
 		// What the resume opens inside the path that it denies stays open, so what an earlier launch let the session read
 		// there needs no search either
 		List<Path> openInside = stillReadable.stream().filter(open -> isBelow(open, target)).toList();
 		if (RealPaths.isInsideAny(path, openInside))
 			return true;
-		if (absent.contains(path) && Files.notExists(path, NOFOLLOW_LINKS))
-			return true;
 		List<Path> opened = readable.stream().filter(open -> !RealPaths.isInsideAny(open, openInside)).toList();
-		return isDenied(path, denied, opened) && opened.stream().noneMatch(open -> isBelow(open, path));
+		return isDenied(path, folders, opened) && opened.stream().noneMatch(open -> isBelow(open, path));
 	}
 
 	/**

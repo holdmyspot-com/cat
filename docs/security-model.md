@@ -1281,12 +1281,11 @@ session.
 	start committed it, `git show HEAD:later.key` would print it. The refusal names the denied path and says to start a
 	new session.
 
-	CAT records what every launch of the session so far, its start and each resume, denied the session reading with
-	`--deny-read` or as a login file or key file. A resume searches the repository only for what it denies beyond that
-	record: a denied file that some earlier launch could have read, wherever the file lies, also outside the project and
-	workspace. A resume that denies nothing beyond the record is not searched. For example, the start denies
-	`notes.txt`, a resume allows it and a later resume denies it again: the last resume searches for it, because the
-	session could read it during the second launch. A folder that a launch denies does not cover what the launch still
+	CAT records what every launch of the session so far, its start and each resume, kept the session from reading. A
+	resume searches the repository only for what it denies beyond that record: a denied file that some earlier launch
+	could have read, wherever the file lies, also outside the project and workspace. A resume that denies nothing beyond
+	the record is not searched. For example, the start denies `notes.txt`, a resume allows it and a later resume denies it
+	again: the last resume searches for it, because the session could read it during the second launch. A folder that a launch denies does not cover what the launch still
 	let the session read inside it, such as the session's own folder: when the start denies the folder that holds the
 	session's folder and a resume's settings first name a key file that the session committed in its own project, the
 	resume searches for that file.
@@ -1312,7 +1311,15 @@ session.
 	or of the workspace left out still counts when the other copy put a file there. A copy that the start kept in the
 	session's project counts, also when the first commit leaves it out.
 
-	CAT refuses such a resume when it cannot tell what the repository holds, names what failed, and says that the session
+	CAT also denies a session paths of its own, with `--cat-deny-read` or `--cat-folder-deny-read`. For example, the
+	request server denies a requested session its responses folder, which holds copies of the asking session's files.
+	When a resume keeps the session from reading such a path that some earlier launch did not, the search looks in the
+	object store for the content of the files there, not for their places. It leaves out the session's own folder, what a
+	launch let the session read, and the folders that the project and the workspace were copied from. Content that the
+	session was given does not count: content that is also in the copy of the project as the session received it, or in a
+	file outside its own folder that a launch let it read.
+
+	CAT refuses a resume that it searches when it cannot tell what the repository holds, names what failed, and says that the session
 	can be resumed once that is repaired. The refusal names a denied path only as the launch or the settings name it,
 	never an entry below a denied folder. This happens when:
 	- a newly denied file, or one below a newly denied folder, cannot be read or hashed;

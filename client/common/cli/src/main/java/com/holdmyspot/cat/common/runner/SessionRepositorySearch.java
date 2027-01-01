@@ -123,20 +123,24 @@ public final class SessionRepositorySearch
 	 * or not a ref or a reflog entry reaches it. The search ends at the first file that it finds at a place, so the
 	 * result names only what it found up to then. With no place and no denied file, nothing is searched.
 	 *
-	 * @param places      the places of the repository to look at
-	 * @param deniedFiles the files and folders that the resume newly denies the session reading, whose content is looked
-	 *                    for
-	 * @param withheld    places of the session's project that the start withheld from the session, whose files'
-	 *                    content is not looked for
+	 * @param places         the places of the repository to look at
+	 * @param deniedFiles    the files and folders that the resume's caller newly denies the session reading, and the
+	 *                       login and key files, whose content is looked for
+	 * @param catDeniedFiles the files and folders that only CAT's own options newly deny the session reading, whose
+	 *                       content is looked for unless a file of {@code suppliedFiles} holds it too
+	 * @param suppliedFiles  the files and folders whose content the session was given, such as the copy of its project
+	 *                       that its start made and its evidence
+	 * @param withheld       places of the session's project that the start withheld from the session, whose files'
+	 *                       content is not looked for
 	 * @return what the repository holds
 	 * @throws IOException if the search cannot tell what the repository holds; its message holds nothing that Git
 	 *                     printed
 	 */
-	public Findings find(Collection<Place> places, Collection<Path> deniedFiles, Collection<String> withheld)
-		throws IOException
+	public Findings find(Collection<Place> places, Collection<Path> deniedFiles, Collection<Path> catDeniedFiles,
+		Collection<Path> suppliedFiles, Collection<String> withheld) throws IOException
 	{
 		Findings findings = new Findings(new LinkedHashSet<>(), new LinkedHashSet<>(), new LinkedHashSet<>());
-		if (places.isEmpty() && deniedFiles.isEmpty())
+		if (places.isEmpty() && deniedFiles.isEmpty() && catDeniedFiles.isEmpty())
 			return findings;
 
 		SearchDeadline deadline = new SearchDeadline(clock, limits.time());
@@ -153,6 +157,14 @@ public final class SessionRepositorySearch
 					requireReadableHistory(git, gitFolder);
 				Map<String, Path> deniedById = DeniedBlobs.findIds(git, project, deniedFiles, withheld, isSettled,
 					deadline);
+				Map<String, Path> catById = DeniedBlobs.findIds(git, project, catDeniedFiles, withheld, isSettled, deadline);
+				// CAT's folders hold copies of what sessions were given, which the resume does not keep from this one
+				if (!catById.isEmpty())
+				{
+					catById.keySet().removeAll(DeniedBlobs.findIds(git, project, suppliedFiles, List.of(),
+						(_, path) -> !Files.isReadable(path), deadline).keySet());
+				}
+				catById.forEach(deniedById::putIfAbsent);
 				findObjects(git, places, deniedById, findings);
 				// Git lists every entry of an index that it is given no path for
 				if (!places.isEmpty())

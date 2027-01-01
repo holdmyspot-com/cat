@@ -1569,6 +1569,88 @@ public final class CodexHarnessHomeLaunchTest
 	}
 
 	/**
+	 * Verifies that a resume that enforces read denials is refused when the session committed a file of a folder that
+	 * the resume's {@code --cat-folder-deny-read} names and that the session's start, which enforced no denial, let it
+	 * read.
+	 *
+	 * @throws IOException          if a fixture cannot be created or a launch fails
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(timeOut = 60_000)
+	public void resumeSearchesContentOfCatFolder() throws IOException, InterruptedException
+	{
+		try (Launch launch = new Launch();
+			TemporaryDirectories cleanup = new TemporaryDirectories();
+			CodexLoginService service = CodexLoginServices.start(cleanup, new CodexLoginServices.Keyring(null)))
+		{
+			launch.loginService = service;
+			launch.unsandboxedInOwnHome = true;
+			launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+			launch.sourceHome = CodexSourceHomes.create(launch.root, "agent-home");
+			CodexSourceHomes.configuration(launch.sourceHome.resolve(".codex"), tokenConfiguration(
+				CodexSourceHomes.secret(launch.root.resolve("outside.key")).toString(), launch.project));
+			Path workspace = Files.createDirectories(launch.root.resolve("workspace"));
+			Path responses = Files.createDirectories(launch.root.resolve("responses"));
+			Path answer = Files.writeString(responses.resolve("answer.txt"), "a sibling's answer\n");
+			Path project = startResumable(launch, workspace).resolve("project");
+			Files.writeString(project.resolve("notes.txt"), Files.readString(answer));
+			Git git = new Git(project);
+			git.run("add", "--", "notes.txt");
+			git.run("-c", "user.name=test", "-c", "user.email=test@example.com", "-c", "commit.gpgSign=false", "commit",
+				"--quiet", "--message", "notes");
+
+			launch.sandboxed = true;
+			launch.catFolders = List.of(responses);
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+				() -> launch.start(launch.fakeCodex(true), workspace));
+			// The refused launch leaves its login open, which can end only while the login service still runs
+			launch.login.close();
+
+			requireThat(refusal.getMessage(), "message").contains(responses.toString()).
+				contains("holds its content in its project's repository");
+		}
+	}
+
+	/**
+	 * Verifies that a resume with the same {@code --cat-folder-deny-read} as the start is accepted although the session
+	 * committed its evidence, which lies in that folder, and the folder holds a file that cannot be read.
+	 *
+	 * @throws IOException          if a fixture cannot be created or a launch fails
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(timeOut = 60_000)
+	public void resumeAcceptsEvidenceInCatFolder() throws IOException, InterruptedException
+	{
+		try (Launch launch = new Launch();
+			TemporaryDirectories cleanup = new TemporaryDirectories();
+			CodexLoginService service = CodexLoginServices.start(cleanup, new CodexLoginServices.Keyring(null)))
+		{
+			launch.loginService = service;
+			launch.sandboxed = true;
+			launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+			launch.sourceHome = CodexSourceHomes.create(launch.root, "agent-home");
+			CodexSourceHomes.configuration(launch.sourceHome.resolve(".codex"), tokenConfiguration(
+				CodexSourceHomes.secret(launch.root.resolve("outside.key")).toString(), launch.project));
+			Path workspace = Files.createDirectories(launch.root.resolve("workspace"));
+			Path responses = Files.createDirectories(launch.root.resolve("responses"));
+			Path evidence = Files.writeString(responses.resolve("evidence.md"), "the evidence\n");
+			Path sibling = Files.writeString(responses.resolve("sibling.txt"), "a sibling's answer\n");
+			Files.setPosixFilePermissions(sibling, Set.of());
+			requireThat(Files.isReadable(sibling), "readable").isFalse();
+			launch.catFolders = List.of(responses);
+			launch.readOnlyEvidence = List.of(evidence);
+			Path project = startResumable(launch, workspace).resolve("project");
+			Files.writeString(project.resolve("notes.txt"), Files.readString(evidence));
+			Git git = new Git(project);
+			git.run("add", "--", "notes.txt");
+			git.run("-c", "user.name=test", "-c", "user.email=test@example.com", "-c", "commit.gpgSign=false", "commit",
+				"--quiet", "--message", "notes");
+
+			launch.start(launch.fakeCodex(true), workspace).close();
+		}
+	}
+
+	/**
 	 * Verifies that a resume is refused that denies a file of the session's project that the start left out of the
 	 * project but that the workspace supplied.
 	 *

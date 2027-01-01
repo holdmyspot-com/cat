@@ -3180,6 +3180,71 @@ public final class ClaudeHarnessHomeLaunchTest
 	}
 
 	/**
+	 * Verifies that a resume that enforces read denials is refused when the session committed a file of a folder that
+	 * the resume's {@code --cat-folder-deny-read} names and that the session's start, which enforced no denial, let it
+	 * read.
+	 *
+	 * @throws IOException          if a fixture cannot be created or a launch fails
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(timeOut = 60_000)
+	public void resumeSearchesContentOfCatFolder() throws IOException, InterruptedException
+	{
+		try (Launch launch = new Launch())
+		{
+			launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+			Path workspace = Files.createDirectories(launch.root.resolve("workspace"));
+			Path responses = Files.createDirectories(launch.root.resolve("responses"));
+			Path answer = Files.writeString(responses.resolve("answer.txt"), "a sibling's answer\n");
+			Path project = startResumable(launch, workspace).resolve("project");
+			Files.writeString(project.resolve("notes.txt"), Files.readString(answer));
+			Git git = new Git(project);
+			git.run("add", "--", "notes.txt");
+			commit(git, "--message", "notes");
+
+			launch.confine();
+			launch.catFolders = List.of(responses);
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+				() -> launch.start(launch.fakeClaude(), workspace));
+
+			requireThat(refusal.getMessage(), "message").contains(responses.toString()).
+				contains("holds its content in its project's repository");
+		}
+	}
+
+	/**
+	 * Verifies that a resume with the same {@code --cat-folder-deny-read} as the start is accepted although the session
+	 * committed its evidence, which lies in that folder, and the folder holds a file that cannot be read.
+	 *
+	 * @throws IOException          if a fixture cannot be created or a launch fails
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(timeOut = 60_000)
+	public void resumeAcceptsEvidenceInCatFolder() throws IOException, InterruptedException
+	{
+		try (Launch launch = new Launch())
+		{
+			launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+			Path workspace = Files.createDirectories(launch.root.resolve("workspace"));
+			Path responses = Files.createDirectories(launch.root.resolve("responses"));
+			Path evidence = Files.writeString(responses.resolve("evidence.md"), "the evidence\n");
+			Path sibling = Files.writeString(responses.resolve("sibling.txt"), "a sibling's answer\n");
+			Files.setPosixFilePermissions(sibling, Set.of());
+			requireThat(Files.isReadable(sibling), "readable").isFalse();
+			launch.catFolders = List.of(responses);
+			launch.readOnlyEvidence = List.of(evidence);
+			launch.confine();
+			Path project = startResumable(launch, workspace).resolve("project");
+			Files.writeString(project.resolve("notes.txt"), Files.readString(evidence));
+			Git git = new Git(project);
+			git.run("add", "--", "notes.txt");
+			commit(git, "--message", "notes");
+
+			launch.start(launch.fakeClaude(), workspace).close();
+		}
+	}
+
+	/**
 	 * Returns the ways in which the record of what a session's start denied can be lost.
 	 *
 	 * @return for each case, whether the record is deleted, rather than overwritten with text that is not a record

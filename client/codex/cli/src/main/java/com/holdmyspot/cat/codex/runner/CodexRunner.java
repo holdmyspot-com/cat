@@ -535,8 +535,8 @@ public final class CodexRunner
 				manager.requireDeniedNotCopied(session, project, workspace, leftOut, namedReads, deniedLoginFiles);
 				List<Path> opened = LaunchDenials.of(deniedReads, catDenials, bound.asParentPolicy(),
 					session.directory().toAbsolutePath()).findOpened(session.directory(), readOnlyEvidence, List.of());
-				manager.requireDeniedNotInRepository(session, project, workspace, namedReads, loginDenials, opened,
-					enforcesReads, environment, ExecutableFiles.retrying(waiting));
+				manager.requireDeniedNotInRepository(session, project, workspace, namedReads, loginDenials,
+					catDenials.paths(), opened, enforcesReads, environment, ExecutableFiles.retrying(waiting));
 			});
 		}
 		else
@@ -652,10 +652,11 @@ public final class CodexRunner
 				nestedSession.directory().toAbsolutePath()).findOpened(nestedSession.directory(), readOnlyEvidence,
 				linkTargets);
 			// Codex's sandbox denies only a file that exists
+			List<Path> catHidden = catDenials.paths().stream().filter(file -> Files.exists(file, NOFOLLOW_LINKS)).toList();
 			if (resumes)
-				manager.narrowRecordedDenials(nestedSession, List.of(), launchReads, opened, enforcesReads);
+				manager.narrowRecordedDenials(nestedSession, List.of(), launchReads, catHidden, opened, enforcesReads);
 			else
-				manager.recordDeniedAtStart(nestedSession, List.of(), launchReads, opened, enforcesReads);
+				manager.recordDeniedAtStart(nestedSession, List.of(), launchReads, catHidden, opened, enforcesReads);
 			List<Path> writableTargets = new ArrayList<>();
 			List<Path> readOnlyTargets = new ArrayList<>();
 			for (Path linkTarget : linkTargets)

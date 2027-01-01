@@ -583,8 +583,8 @@ public final class ClaudeRunner
 				List<Path> loginDenials = findLoginDenials(login, catDenials, session.directory().resolve("project"));
 				List<Path> opened = LaunchDenials.of(deniedReads, catDenials, denialBound,
 					session.directory().toAbsolutePath()).findOpened(session.directory(), readOnlyEvidence, List.of());
-				manager.requireDeniedNotInRepository(session, project, workspace, namedReads, loginDenials, opened,
-					confined, environment, ExecutableFiles.retrying(waiting));
+				manager.requireDeniedNotInRepository(session, project, workspace, namedReads, loginDenials,
+					catDenials.paths(), opened, confined, environment, ExecutableFiles.retrying(waiting));
 			});
 		}
 		else
@@ -965,9 +965,15 @@ public final class ClaudeRunner
 		alwaysDenied.addAll(login.deniedFiles());
 		List<Path> loginDenials = findLoginDenials(login, catDenials, nestedSession.directory().resolve("project"));
 		if (resumes)
-			manager.narrowRecordedDenials(nestedSession, alwaysDenied, loginDenials, openedPaths, enforcesReads);
+		{
+			manager.narrowRecordedDenials(nestedSession, alwaysDenied, loginDenials, catDenials.paths(), openedPaths,
+				enforcesReads);
+		}
 		else
-			manager.recordDeniedAtStart(nestedSession, alwaysDenied, loginDenials, openedPaths, enforcesReads);
+		{
+			manager.recordDeniedAtStart(nestedSession, alwaysDenied, loginDenials, catDenials.paths(), openedPaths,
+				enforcesReads);
+		}
 	}
 
 	/**
