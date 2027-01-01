@@ -122,7 +122,7 @@ public final class GitWorktreeRegistrarTest
 	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Path project = repository(cleanup.add(Files.createTempDirectory("cat-registrar-")));
+			Path project = repository(realTemporaryFolder(cleanup));
 			Path campaign = campaign(project);
 			Path worktree = GitWorktreeRegistrar.worktreeOf(campaign);
 			GitWorktreeRegistrar registrar = new GitWorktreeRegistrar(Yielding.fileReplacer());
@@ -171,7 +171,7 @@ public final class GitWorktreeRegistrarTest
 	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Path project = repository(cleanup.add(Files.createTempDirectory("cat-registrar-")));
+			Path project = repository(realTemporaryFolder(cleanup));
 			if (!project.getFileSystem().supportedFileAttributeViews().contains("posix"))
 				throw new SkipException("The test cannot make a file unreadable without POSIX permissions");
 			Path campaign = campaign(project);
@@ -242,7 +242,7 @@ public final class GitWorktreeRegistrarTest
 	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Path root = cleanup.add(Files.createTempDirectory("cat-registrar-"));
+			Path root = realTemporaryFolder(cleanup);
 			Path project = repository(root);
 			Path campaign = campaign(project);
 			Path worktree = GitWorktreeRegistrar.worktreeOf(campaign);
@@ -339,6 +339,8 @@ public final class GitWorktreeRegistrarTest
 		{
 			Path root = cleanup.add(Files.createTempDirectory("cat-registrar-"));
 			Path project = GitWorkTrees.create(root.resolve("project"));
+			// A Git system configuration, as on GitHub's Windows runners, can check files out with CRLF line endings
+			new Git(project).run("config", "core.autocrlf", "false");
 			Files.writeString(project.resolve("tracked.txt"), "committed\n", UTF_8);
 			GitWorkTrees.recordFiles(project);
 			Path campaign = campaign(project);
@@ -455,7 +457,7 @@ public final class GitWorktreeRegistrarTest
 	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Path root = cleanup.add(Files.createTempDirectory("cat-registrar-"));
+			Path root = realTemporaryFolder(cleanup);
 			Path project = repository(root);
 			Path campaign = campaign(project);
 			GitWorktreeRegistrar registrar = new GitWorktreeRegistrar(Yielding.fileReplacer());
@@ -636,7 +638,7 @@ public final class GitWorktreeRegistrarTest
 	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Path root = cleanup.add(Files.createTempDirectory("cat-registrar-"));
+			Path root = realTemporaryFolder(cleanup);
 			Path project = repository(root);
 			Path campaign = campaign(project);
 			Path worktree = GitWorktreeRegistrar.worktreeOf(campaign);
@@ -679,7 +681,7 @@ public final class GitWorktreeRegistrarTest
 	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
-			Path root = cleanup.add(Files.createTempDirectory("cat-registrar-"));
+			Path root = realTemporaryFolder(cleanup);
 			Path project = repository(root);
 			Path campaign = campaign(project);
 			Path dotGit = GitWorktreeRegistrar.worktreeOf(campaign).resolve(".git");
@@ -802,6 +804,19 @@ public final class GitWorktreeRegistrarTest
 		{
 			throw new UncheckedIOException(e);
 		}
+	}
+
+	/**
+	 * Creates a temporary folder for a test that builds the path that a refusal is expected to name. Windows can give the
+	 * temporary directory a short 8.3 name, while a refusal can name the folder by its long name.
+	 *
+	 * @param cleanup the scope that deletes the folder
+	 * @return the folder's real path
+	 * @throws IOException if the folder cannot be created
+	 */
+	private static Path realTemporaryFolder(TemporaryDirectories cleanup) throws IOException
+	{
+		return cleanup.add(Files.createTempDirectory("cat-registrar-")).toRealPath();
 	}
 
 	/**
