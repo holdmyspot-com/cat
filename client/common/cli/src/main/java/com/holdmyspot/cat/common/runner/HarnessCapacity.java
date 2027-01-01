@@ -83,6 +83,14 @@ public final class HarnessCapacity
 				return HarnessCapacity.of(fileLocks, lockDirectory, "", maximum, pause, clock, CREATING_OPENER,
 					holdNames, holdReplacement);
 			}
+
+			@Override
+			public HarnessCapacity of(FileLocks fileLocks, Path lockDirectory, int maximum, Pause pause, Clock clock,
+				HoldReplacement holdReplacement)
+			{
+				return HarnessCapacity.of(fileLocks, lockDirectory, "", maximum, pause, clock, CREATING_OPENER,
+					holdReplacement);
+			}
 		});
 	}
 
@@ -220,8 +228,31 @@ public final class HarnessCapacity
 	private static HarnessCapacity of(FileLocks fileLocks, Path lockDirectory, String filePrefix, int maximum,
 		Pause pause, Clock clock, LockFileOpener opener)
 	{
-		return of(fileLocks, lockDirectory, filePrefix, maximum, pause, clock, opener, UUID::randomUUID,
+		return of(fileLocks, lockDirectory, filePrefix, maximum, pause, clock, opener,
 			new FileReplacer(Platform.current(), pause, clock)::replace);
+	}
+
+	/**
+	 * Creates a capacity pool whose files are in a directory that other pools may share, replacing its hold file as
+	 * given.
+	 *
+	 * @param fileLocks       the process-owned lock coordinator
+	 * @param lockDirectory   the directory that holds the pool's files. It is created on first use.
+	 * @param filePrefix      what starts the name of each of the pool's files
+	 * @param maximum         the number of permits that may be held at once, from 1 to {@link #MAXIMUM_CONCURRENCY}
+	 * @param pause           the wait that {@link #acquire()} performs between attempts
+	 * @param clock           the clock that decides whether a hold lasts
+	 * @param opener          opens the slot and hold lock files, creating them if needed
+	 * @param holdReplacement moves each temporary hold file over the hold file
+	 * @return the pool
+	 * @throws NullPointerException     if any argument is null
+	 * @throws IllegalArgumentException if {@code maximum} is out of range
+	 */
+	private static HarnessCapacity of(FileLocks fileLocks, Path lockDirectory, String filePrefix, int maximum,
+		Pause pause, Clock clock, LockFileOpener opener, HoldReplacement holdReplacement)
+	{
+		return of(fileLocks, lockDirectory, filePrefix, maximum, pause, clock, opener, UUID::randomUUID,
+			holdReplacement);
 	}
 
 	/**

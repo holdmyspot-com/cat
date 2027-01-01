@@ -12,8 +12,8 @@ import java.util.UUID;
 import java.util.function.Supplier;
 
 /**
- * Creates {@link HarnessCapacity} pools for the module's tests, which control how such a pool opens its lock files, or
- * what its temporary hold files are called and what replaces its hold file.
+ * Creates {@link HarnessCapacity} pools for the module's tests, which control how such a pool opens its lock files,
+ * what its temporary hold files are called, or what replaces its hold file.
  */
 public interface HarnessCapacityAccess
 {
@@ -57,6 +57,26 @@ public interface HarnessCapacityAccess
 	 */
 	HarnessCapacity of(FileLocks fileLocks, Path lockDirectory, int maximum, Pause pause, Clock clock,
 		Supplier<UUID> holdNames, HoldReplacement holdReplacement);
+
+	/**
+	 * Creates a capacity pool whose slots are files in a directory, replacing its hold file as given.
+	 * <p>
+	 * The pool names its temporary hold files as a pool that production code creates does. It writes each new hold to
+	 * such a file in {@code lockDirectory}, and passes that file and {@code hold.json} to {@code holdReplacement}.
+	 *
+	 * @param fileLocks       the process-owned lock coordinator
+	 * @param lockDirectory   the directory that holds the slot files. It is created on first use.
+	 * @param maximum         the number of permits that may be held at once, from 1 to
+	 *   {@link HarnessCapacity#MAXIMUM_CONCURRENCY}
+	 * @param pause           the wait that {@link HarnessCapacity#acquire()} performs between attempts
+	 * @param clock           the clock that decides whether a hold lasts
+	 * @param holdReplacement moves each temporary hold file over the hold file
+	 * @return the pool
+	 * @throws NullPointerException     if any argument is null
+	 * @throws IllegalArgumentException if {@code maximum} is out of range
+	 */
+	HarnessCapacity of(FileLocks fileLocks, Path lockDirectory, int maximum, Pause pause, Clock clock,
+		HoldReplacement holdReplacement);
 
 	/**
 	 * Moves a temporary hold file over the hold file.

@@ -622,7 +622,7 @@ public final class HarnessCapacityTest
 				replacer.replace(temporary, target);
 			};
 			HarnessCapacity capacity = HarnessCapacitySecrets.getHarnessCapacityAccess().of(fileLocks, directory, 1,
-				unexpectedPause(), clock, UUID::randomUUID, recording);
+				unexpectedPause(), clock, recording);
 
 			capacity.reject(HOLD_START.plusSeconds(60));
 			capacity.reject(HOLD_START.plusSeconds(120));
