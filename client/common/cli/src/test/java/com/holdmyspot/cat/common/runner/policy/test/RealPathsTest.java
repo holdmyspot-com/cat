@@ -6,6 +6,7 @@ import static org.testng.Assert.expectThrows;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.runner.policy.RealPaths;
+import com.holdmyspot.cat.common.test.WindowsJunctions;
 import java.io.IOException;
 import java.nio.file.FileSystemException;
 import java.nio.file.Files;
@@ -69,6 +70,25 @@ public final class RealPathsTest
 		Path device = Path.of("/dev/null");
 
 		requireThat(RealPaths.resolveUnlessLinked(device), "resolved").isEqualTo(Optional.of(device));
+	}
+
+	/**
+	 * Verifies that a Windows junction is found as the link that a path passes, also when nothing exists below it.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void findsJunctionThatPathPasses() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path base = cleanup.add(Files.createTempDirectory("real-paths-")).toRealPath();
+			Path target = Files.createDirectory(base.resolve("target"));
+			Path junction = base.resolve("junction");
+			WindowsJunctions.create(junction, target);
+
+			requireThat(RealPaths.findPassedLink(junction.resolve("missing")), "link").isEqualTo(Optional.of(junction));
+		}
 	}
 
 	/**
