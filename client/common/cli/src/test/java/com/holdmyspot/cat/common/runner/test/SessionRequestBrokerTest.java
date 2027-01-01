@@ -2,6 +2,7 @@ package com.holdmyspot.cat.common.runner.test;
 
 import com.holdmyspot.cat.common.fakes.test.RetiredNames;
 import com.holdmyspot.cat.common.FileLocks;
+import com.holdmyspot.cat.common.FileReplacer;
 import com.holdmyspot.cat.common.Pause;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.PortableFiles;
@@ -5343,17 +5344,19 @@ public final class SessionRequestBrokerTest
 	}
 
 	/**
-	 * Moves a file aside and leaves a link to it at its path.
+	 * Replaces a file with a link to a copy of it. The path holds a readable file at every moment, so a reader that
+	 * polls the file, such as the forwarder that follows a transcript, never finds the path empty.
 	 *
 	 * @param file the file
-	 * @throws UncheckedIOException if the file cannot be moved or linked
+	 * @throws UncheckedIOException if the file cannot be copied or linked
 	 */
 	private static void replaceWithLink(Path file)
 	{
 		try
 		{
-			Path moved = Files.move(file, file.resolveSibling("moved-" + file.getFileName()));
-			Files.createSymbolicLink(file, moved);
+			Path copy = Files.copy(file, file.resolveSibling("copy-" + file.getFileName()));
+			Path link = Files.createSymbolicLink(file.resolveSibling("link-" + file.getFileName()), copy);
+			FileReplacer.withoutForcing(Platform.current(), Thread::yield, Clock.systemUTC()).replace(link, file);
 		}
 		catch (IOException e)
 		{
