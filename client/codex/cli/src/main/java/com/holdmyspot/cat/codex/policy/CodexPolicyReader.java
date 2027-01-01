@@ -208,8 +208,8 @@ public final class CodexPolicyReader
 	 * <p>
 	 * On Windows, these settings choose the implementation that enforces the read denials of a session that this one
 	 * asks for. So when this session's own policy denies a read there, this session's commands must be unable to change
-	 * or create any file that the configuration is read from. For a file other than a project folder's configuration
-	 * file, they must also be unable to put another file in its place by moving a folder above it.
+	 * or create any file that the configuration is read from, or to put another file in its place by moving a folder
+	 * above it. This includes a trusted project folder's configuration file.
 	 *
 	 * @param session  the session
 	 * @param threadId the thread that asks, or empty for the session's main thread
@@ -219,9 +219,8 @@ public final class CodexPolicyReader
 	 * @throws NullPointerException if any argument is null
 	 * @throws IOException          if a file cannot be read
 	 * @throws PolicyRefusal        if the configuration cannot be read safely; on Windows, also if the session's policy
-	 *                              cannot be read safely, or it denies a read and the session's commands may change or
-	 *                              create a file that the configuration is read from, or replace one that is not a
-	 *                              project folder's configuration file
+	 *                              cannot be read safely, or it denies a read and the session's commands may change,
+	 *                              create or replace a file that the configuration is read from
 	 */
 	public Map<String, String> readSandboxSelection(CodexSession session, Optional<String> threadId, Platform platform)
 		throws IOException, PolicyRefusal
@@ -241,7 +240,7 @@ public final class CodexPolicyReader
 		{
 			PolicyReading reading = readSession(session, threadId, differences);
 			if (!reading.policy().readDenials().isEmpty())
-				requireImmovableSources(configuration, reading.claims());
+				requireImmovableSources(configuration.possibleSources(), reading.claims());
 		}
 		JsonNode merged = configuration.merged();
 		Map<String, String> selection = new TreeMap<>();
@@ -696,33 +695,22 @@ public final class CodexPolicyReader
 
 	/**
 	 * Requires that the commands of none of the given policies can change or create a file that a configuration is read
-	 * from, and that for a file other than a project folder's configuration file they cannot put another file in its
-	 * place by moving a folder above it.
-	 * <p>
-	 * A project folder's configuration file lies below the project folder, which a session in its writable workspace
-	 * may write, so requiring as much of that file would refuse every such session of a trusted project that is denied
-	 * a read.
+	 * from, or put another file in its place by moving a folder above it.
 	 *
-	 * @param configuration the configuration
-	 * @param claims        the policies that bound the commands
+	 * @param files  the files that the configuration is read from, which need not exist
+	 * @param claims the policies that bound the commands
 	 * @throws IOException   if a symbolic link in a path cannot be read
-	 * @throws PolicyRefusal if the commands of a policy may change or create a file, or replace one that is not a
-	 *                       project folder's configuration file
+	 * @throws PolicyRefusal if the commands of a policy may change, create or replace one of the files
 	 */
-	private static void requireImmovableSources(CodexConfiguration configuration, List<ParentPolicy> claims)
+	private static void requireImmovableSources(List<Path> files, List<ParentPolicy> claims)
 		throws IOException, PolicyRefusal
 	{
 		for (ParentPolicy claim : claims)
 		{
-			for (Path file : configuration.possibleSources())
+			for (Path file : files)
 			{
-				if (configuration.projectSources().contains(file))
-					claim.requireTrustedDespiteUnreadWrites(file);
-				else
-				{
-					claim.requireTrustedWithParents(file, "Remove " + file + " and every folder above it from the " +
-						"paths that the session's sandbox lets its commands write, then start a new session");
-				}
+				claim.requireTrustedWithParents(file, "Remove " + file + " and every folder above it from the paths " +
+					"that the session's sandbox lets its commands write, then start a new session");
 			}
 		}
 	}

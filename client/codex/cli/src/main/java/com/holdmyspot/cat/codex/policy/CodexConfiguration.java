@@ -43,10 +43,9 @@ import tools.jackson.dataformat.toml.TomlMapper;
  * @param sources         the files that the layers and the requirements come from
  * @param possibleSources each file that a layer or the requirements come from if it exists: the files of
  *                        {@code sources} and those that do not exist, whose creation would change the configuration
- * @param projectSources  the files of {@code possibleSources} that are configuration files of trusted project folders
  */
 public record CodexConfiguration(List<Layer> layers, ObjectNode merged, boolean trustDecision, List<Path> sources,
-	List<Path> possibleSources, List<Path> projectSources)
+	List<Path> possibleSources)
 {
 	private static final TomlMapper TOML = TomlMapper.builder().build();
 	/**
@@ -68,8 +67,6 @@ public record CodexConfiguration(List<Layer> layers, ObjectNode merged, boolean 
 	 * @param trustDecision   {@code true} if the user's configuration trusts or distrusts the working directory
 	 * @param sources         the files that the layers and the requirements come from
 	 * @param possibleSources each file that a layer or the requirements come from if it exists
-	 * @param projectSources  the files of {@code possibleSources} that are configuration files of trusted project
-	 *                        folders
 	 * @throws NullPointerException if any argument is null
 	 */
 	public CodexConfiguration
@@ -78,7 +75,6 @@ public record CodexConfiguration(List<Layer> layers, ObjectNode merged, boolean 
 		requireThat(merged, "merged").isNotNull();
 		sources = List.copyOf(sources);
 		possibleSources = List.copyOf(possibleSources);
-		projectSources = List.copyOf(projectSources);
 	}
 
 	/**
@@ -181,7 +177,6 @@ public record CodexConfiguration(List<Layer> layers, ObjectNode merged, boolean 
 		// No project layer is loaded yet: the other layers decide which project folders are trusted
 		ObjectNode beforeProjects = merge(inOrder(layout, scopes));
 		CodexProjectTrust trust = CodexProjectTrust.of(beforeProjects, cwd);
-		List<Path> projectSources = new ArrayList<>();
 		for (Path folder : trust.projectFolders())
 		{
 			Path file = folder.resolve(layout.projectConfiguration());
@@ -189,15 +184,13 @@ public record CodexConfiguration(List<Layer> layers, ObjectNode merged, boolean 
 			if (sameFile(base, codexHome) || !trust.trusts(folder))
 				continue;
 			Optional<ObjectNode> values = readFile(file, sources, possibleSources);
-			projectSources.add(file);
 			if (values.isEmpty())
 				continue;
 			resolveRelativePaths(values.get(), base);
 			scopes.get(ConfigurationScope.PROJECT).add(new Layer(values.get(), false, Optional.of(file)));
 		}
 		List<Layer> layers = inOrder(layout, scopes);
-		return new CodexConfiguration(layers, merge(layers), trust.decides(cwd), sources, possibleSources,
-			projectSources);
+		return new CodexConfiguration(layers, merge(layers), trust.decides(cwd), sources, possibleSources);
 	}
 
 	/**

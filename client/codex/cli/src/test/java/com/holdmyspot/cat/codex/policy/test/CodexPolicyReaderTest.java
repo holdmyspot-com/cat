@@ -422,6 +422,44 @@ public final class CodexPolicyReaderTest
 	}
 
 	/**
+	 * Verifies that a Windows session that is denied a read gets no sandbox selection while its commands could move the
+	 * {@code .codex} folder of a trusted project, whose configuration file they cannot write, and put another one there.
+	 *
+	 * @throws IOException   if a file cannot be written
+	 * @throws PolicyRefusal if the reader refuses, as the test expects
+	 */
+	@Test(expectedExceptions = PolicyRefusal.class,
+		expectedExceptionsMessageRegExp = ".*lets its commands write [^,]*project, so they could move [^,]*config\\.toml.*")
+	public void selectionRefusesMovableProjectFile() throws IOException, PolicyRefusal
+	{
+		// Requirement: R-I19
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			CodexParentSession session = new CodexParentSession(cleanup.add(Files.createTempDirectory("codex-policy")));
+			session.onWindows((key, name) -> Optional.empty());
+			session.write("project/.codex/config.toml", "");
+			session.write("home/.codex/config.toml", """
+				default_permissions = "p"
+				[permissions.p]
+				extends = ":read-only"
+				[permissions.p.filesystem]
+				%s = "none"
+				%s = "write"
+				%s = "read"
+				[permissions.p.network]
+				enabled = true
+				[windows]
+				sandbox = "elevated"
+				[projects.%s]
+				trust_level = "trusted"
+				""".formatted(toml(session.folder("project/secret")), toml(session.project()),
+				toml(session.project().resolve(".codex")), toml(session.project())));
+
+			session.readSandboxSelection("exec", "summarize");
+		}
+	}
+
+	/**
 	 * Verifies that a Windows session that is denied a read gets no sandbox selection while its commands could create
 	 * the configuration file of a trusted project that has no {@code .codex} folder yet.
 	 *
@@ -472,13 +510,21 @@ public final class CodexPolicyReaderTest
 		{
 			CodexParentSession session = new CodexParentSession(cleanup.add(Files.createTempDirectory("codex-policy")));
 			session.onWindows((key, name) -> Optional.empty());
-			session.write("home/.codex/config.toml", denyingProfile(session.folder("project/secret"),
-				session.folder("other/extra")) + """
+			session.write("home/.codex/config.toml", """
+				default_permissions = "p"
+				[permissions.p]
+				extends = ":read-only"
+				[permissions.p.filesystem]
+				%s = "none"
+				%s = "write"
+				[permissions.p.network]
+				enabled = true
 				[windows]
 				sandbox = "elevated"
 				[projects.%s]
 				trust_level = "trusted"
-				""".formatted(toml(session.project())));
+				""".formatted(toml(session.folder("project/secret")), toml(session.folder("other/extra")),
+				toml(session.project())));
 
 			requireThat(session.readSandboxSelection("exec", "summarize"), "selection").
 				isEqualTo(Map.of("windows.sandbox", "elevated"));
