@@ -585,6 +585,8 @@ public final class CodexPolicyReaderTest
 				""".formatted(toml(session.project())));
 			session.write(".codex/config.toml", """
 				model = "gpt-5"
+				[windows]
+				sandbox = "elevated"
 				""");
 			session.write("project/.codex/config.toml", """
 				[windows]

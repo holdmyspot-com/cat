@@ -214,8 +214,8 @@ public final class CodexPolicyReader
 	 * <p>
 	 * A session can also change which project folders' files Codex reads, by creating a project root marker or
 	 * {@code .git} in its working directory. The same therefore holds for a file that Codex does not read now although
-	 * the trust entries could make it, as {@link CodexConfiguration#findUnreadProjectSources} finds them, and such a
-	 * file must set none of these settings.
+	 * the trust entries could make it, as {@link CodexConfiguration#findUnreadProjectSources} finds them, and each of
+	 * these settings that such a file sets must have the value that the session's configuration gives it.
 	 *
 	 * @param session         the session
 	 * @param threadId        the thread that asks, or empty for the session's main thread
@@ -260,7 +260,7 @@ public final class CodexPolicyReader
 					CodexReleaseFacts.layout(differences.selection()), codexHome, session.cwd());
 				requireImmovableSources(configuration.possibleSources(), claims);
 				requireImmovableSources(unreadSources, claims);
-				requireNoSandboxSelection(unreadSources);
+				requireSameSandboxSelection(unreadSources, sandboxSelection(configuration.merged()));
 			}
 		}
 		return sandboxSelection(configuration.merged());
@@ -286,28 +286,31 @@ public final class CodexPolicyReader
 	}
 
 	/**
-	 * Requires that none of the configuration files that Codex does not read, but could, selects the Windows sandbox
-	 * implementation.
+	 * Requires that each configuration file that Codex does not read, but could, sets each Windows sandbox selection
+	 * that it holds to the value that the session's configuration gives it.
 	 *
-	 * @param files the files, which need not exist
+	 * @param files     the files, which need not exist
+	 * @param selection the sandbox selection of the session's configuration, by dotted name
 	 * @throws IOException   if a file cannot be read
-	 * @throws PolicyRefusal if a file cannot be parsed or sets a sandbox selection
+	 * @throws PolicyRefusal if a file cannot be parsed or sets a sandbox selection to another value than the session's
 	 */
-	private static void requireNoSandboxSelection(List<Path> files) throws IOException, PolicyRefusal
+	private static void requireSameSandboxSelection(List<Path> files, Map<String, String> selection)
+		throws IOException, PolicyRefusal
 	{
 		for (Path file : files)
 		{
 			if (!Files.exists(file))
 				continue;
-			Optional<String> selected = sandboxSelection(CodexConfiguration.parse(file)).keySet().stream().findFirst();
-			if (selected.isPresent())
+			for (Map.Entry<String, String> setting : sandboxSelection(CodexConfiguration.parse(file)).entrySet())
 			{
-				String key = selected.get();
-				throw new PolicyRefusal("the Codex configuration file " + file + " sets \"" + key + "\", but Codex " +
-					"does not read that file for this session, which is denied a read and could have caused that by " +
-					"creating a project root marker or .git below the file's folder", "Remove \"" + key + "\" from " +
-					file + ", setting it in Codex's user configuration if you need it, or remove the project root " +
-					"marker or .git that keeps Codex from reading the file, then start a new session");
+				String key = setting.getKey();
+				if (setting.getValue().equals(selection.get(key)))
+					continue;
+				throw new PolicyRefusal("the Codex configuration file " + file + " sets \"" + key + "\" to another value " +
+					"than the new session would get, and Codex does not read that file for this session, which is denied " +
+					"a read and could have caused that by creating a project root marker or .git below the file's folder",
+					"Remove \"" + key + "\" from " + file + ", or give it the value that this session runs with, or remove " +
+					"the project root marker or .git that keeps Codex from reading the file, then start a new session");
 			}
 		}
 	}
