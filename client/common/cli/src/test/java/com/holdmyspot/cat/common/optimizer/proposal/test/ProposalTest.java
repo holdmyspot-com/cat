@@ -3637,9 +3637,10 @@ public final class ProposalTest
 		}
 		catch (InvalidProposalException e)
 		{
-			// The problem names the link in the session's copy, outside the project, with the platform's separators
+			// The draft lies in the session's copy, so the problem names the link relative to that copy, with forward
+			// slashes on every platform
 			requireThat(String.join("\n", e.problems()), "problems").
-				contains(Path.of("formatting/workspace/docs/handbook.md") + ": the link reaches docs/handbook.md");
+				contains("formatting/workspace/docs/handbook.md: the link reaches docs/handbook.md");
 		}
 	}
 

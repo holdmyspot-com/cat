@@ -243,7 +243,8 @@ public final class SessionRequestBrokerTest
 				fixture.writeRequest("first", request);
 				broker.scan();
 				JsonNode response = fixture.await("first");
-				requireThat(response.path("status").asString(), "status").isEqualTo(expected);
+				requireThat(response.path("status").asString(), "status").withContext(response, "response").
+					isEqualTo(expected);
 				requireThat(response.path("reason").asString(), "reason").isEqualTo(expectedReason);
 				requireThat(option(arguments.get(), "--capacity-wait"), "capacityWait").isEqualTo("600");
 				requireThat(option(arguments.get(), "--model"), "model").isEqualTo("haiku");
@@ -2792,6 +2793,7 @@ public final class SessionRequestBrokerTest
 			List<String> contents = new CopyOnWriteArrayList<>();
 			List<List<String>> arguments = new CopyOnWriteArrayList<>();
 			AtomicReference<FakeHarnessCli> child = new AtomicReference<>();
+			JsonNode response;
 			try (SessionRequestBroker broker = new SessionRequestBroker(fixture.nestedSession, fixture.manager,
 				fixture.options, null, owner, (_, options, _) ->
 				{
@@ -2807,9 +2809,10 @@ public final class SessionRequestBrokerTest
 				fixture.writeRequest("outside", fixture.document(),
 					Map.of("project/docs/notes", ArchiveLinkTarget.text(target)));
 				broker.scan();
-				fixture.await("outside");
+				response = fixture.await("outside");
 			}
-			requireThat(targets, "targets").isEqualTo(List.of(target));
+			// A refused request starts no session, so only the response says why no link was read
+			requireThat(targets, "targets").withContext(response, "response").isEqualTo(List.of(target));
 			requireThat(contents, "contents").isEqualTo(List.of("notes"));
 			requireThat(arguments, "arguments").size().isEqualTo(1);
 			requireThat(arguments.get(0), "options").contains("--read-only-links");
@@ -3273,6 +3276,7 @@ public final class SessionRequestBrokerTest
 				Set.of(), false).asParentPolicy();
 			List<Path> targets = new CopyOnWriteArrayList<>();
 			AtomicReference<FakeHarnessCli> child = new AtomicReference<>();
+			JsonNode response;
 			try (SessionRequestBroker broker = new SessionRequestBroker(fixture.nestedSession, fixture.manager,
 				fixture.options, plugin, owner, (_, options, _) ->
 				{
@@ -3286,9 +3290,10 @@ public final class SessionRequestBrokerTest
 				fixture.writeRequest("outside", fixture.document(),
 					Map.of("project/docs/notes", ArchiveLinkTarget.text(target)));
 				broker.scan();
-				fixture.await("outside");
+				response = fixture.await("outside");
 			}
-			requireThat(targets, "targets").isEqualTo(List.of(target));
+			// A refused request starts no session, so only the response says why no link was read
+			requireThat(targets, "targets").withContext(response, "response").isEqualTo(List.of(target));
 		}
 	}
 
@@ -8238,7 +8243,10 @@ public final class SessionRequestBrokerTest
 		{
 			try (TestJvmScope jvm = new TestJvmScope())
 			{
-				root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "broker-"));
+				// The broker takes a chosen folder whose real path differs from the path that names it to have been moved by a
+				// link, and a temporary directory can have another real path, such as under the short name that Windows gives a
+				// long user name. The runner names its results folder by its real path, so the fixture does too
+				root = cleanup.add(Files.createTempDirectory(jvm.temporaryDirectory(), "broker-")).toRealPath();
 				fileLocks = jvm.fileLocks();
 				manager = new NestedSessionManager(fileLocks, root.resolve("results"), clock, Yielding.fileReplacer());
 				nestedSession = manager.create("claude");

@@ -1374,8 +1374,9 @@ public final class HarnessRunnerOptionsTest
 			{
 				HarnessRunnerOptions result = HarnessRunnerOptions.parse(launch(), "harness", HarnessTemporaryRoot.from(scope));
 
-				Path sessionTemp = project.toAbsolutePath().normalize().resolve(".cat/sessions").resolve(SESSION_ID).
-					resolve("temp");
+				// The runner resolves the links of the results folder that it chooses. The temporary directory can have
+				// another real path, such as under the short name that Windows gives a long user name
+				Path sessionTemp = project.toRealPath().resolve(".cat/sessions").resolve(SESSION_ID).resolve("temp");
 				requireThat(result.resultsFolder(), "resultsFolder").isEqualTo(sessionTemp.resolve("nested-sessions"));
 				requireThat(sessionTemp, "sessionTemp").isDirectory();
 			}
