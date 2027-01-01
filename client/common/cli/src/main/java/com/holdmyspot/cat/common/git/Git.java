@@ -36,12 +36,17 @@ import java.util.concurrent.Future;
  * {@code commit}, {@code config}, {@code diff}, {@code hash-object}, {@code init}, {@code ls-files}, {@code ls-tree},
  * {@code read-tree}, {@code reset}, {@code rev-list}, {@code rev-parse}, {@code show}, {@code status},
  * {@code update-index}, {@code worktree} and {@code write-tree}. Before the subcommand, only the options {@code -c},
- * {@code --literal-pathspecs}, {@code --git-dir=}, {@code --work-tree=.} and {@code --no-replace-objects} are accepted.
- * Any other command fails before Git starts. No command opens an editor, so a {@code commit} without a message fails. A
- * {@code commit} is not signed and replays no recorded resolution of a conflict, and one with nothing staged records an
- * empty commit. A {@code show} prints a commit in Git's "medium" format, whatever format the configuration sets, and
- * checks no signature, and neither it nor a {@code diff} converts a file's content for display. A {@code clone} reads
- * only a repository in a local folder.
+ * {@code --literal-pathspecs}, {@code --git-dir=}, {@code --work-tree=.} and {@code --no-replace-objects} are accepted,
+ * and {@code -c} only with {@code commit.gpgSign=false}, {@code core.commitGraph=false}, {@code index.threads=false},
+ * {@code user.name} or {@code user.email}. After the subcommand and before {@code --}, each accepts only the options
+ * that CAT passes to it, each written in full; the failure for another option names the accepted ones. A {@code commit}
+ * with nothing staged records an empty commit, and a {@code worktree remove} must pass {@code --force}. Any other
+ * command fails before Git starts.
+ * <p>
+ * No command opens an editor, so a {@code commit} without a message fails. A {@code commit} is not signed and replays
+ * no recorded resolution of a conflict. A {@code show} prints a commit in Git's "medium" format, whatever format the
+ * configuration sets, and checks no signature, and neither it nor a {@code diff} converts a file's content for display.
+ * A {@code clone} reads only a repository in a local folder.
  * <p>
  * Before a command that can run a hook, Git lists the hooks that configuration defines, and before one that reads file
  * content, the filters of the repository. The command fails if configuration defines a hook whose name holds {@code =},
@@ -49,16 +54,15 @@ import java.util.concurrent.Future;
  * listing is not covered. {@code init} in a folder whose {@code .git} holds no {@code HEAD} does not turn off a hook
  * that the configuration in that {@code .git} defines.
  * <p>
- * No command enters a submodule, except {@code worktree remove} without {@code --force}, so that no program that a
- * submodule's configuration names runs. {@code status} and {@code diff} report a changed submodule commit, but not the
- * uncommitted changes inside a submodule, and {@code add} leaves each submodule that the index records unchanged in the
- * index.
+ * No command enters a submodule, so that no program that a submodule's configuration names runs. {@code status} and
+ * {@code diff} report a changed submodule commit, but not the uncommitted changes inside a submodule, and {@code add}
+ * leaves each submodule that the index records unchanged in the index.
  * <p>
  * As Git does, {@code status} and {@code diff} leave out the changed commit of an ignored submodule: one whose
  * {@code submodule.<name>.ignore} setting, in the configuration or else in {@code .gitmodules}, is {@code all}, or, if
  * neither sets it, any submodule when {@code diff.ignoreSubmodules} is {@code all}. A {@code diff} reports such a
- * commit all the same if it names a revision other than {@code HEAD}, or a path without {@code --} before it, or gives
- * an option's value as a separate word. A {@code diff} also reports a staged removal of an ignored submodule.
+ * commit all the same if it names a revision other than {@code HEAD}, or a path without {@code --} before it. A
+ * {@code diff} also reports a staged removal of an ignored submodule.
  * <p>
  * Commands of an object that {@link #inCatRepository(Path, Map, ExecutableFiles.ProcessLauncher)} creates run as given.
  */

@@ -1124,6 +1124,53 @@ public final class GitTest
 	}
 
 	/**
+	 * Verifies that an option that CAT does not pass is refused before any Git process starts, so that no option can
+	 * have Git start a program that the repository names.
+	 *
+	 * @param arguments the command's arguments
+	 * @throws IOException if Git fails
+	 */
+	@Test(dataProvider = "unlistedOptions", expectedExceptions = UnsupportedOperationException.class)
+	public void refusesUnlistedOption(String[] arguments) throws IOException
+	{
+		Git git = new Git(Path.of("repository"), Map.of(), builder ->
+		{
+			throw new AssertionError("Git started: " + builder.command());
+		});
+
+		git.status(arguments);
+	}
+
+	/**
+	 * Returns commands that pass an option that CAT does not pass.
+	 *
+	 * @return the arguments of each command
+	 */
+	@DataProvider
+	public static Object[][] unlistedOptions()
+	{
+		return new Object[][]
+			{
+				// Each switches on again a program that a protection switches off
+				{new String[]{"commit", "--allow-empty", "-S"}},
+				{new String[]{"show", "--ext-diff", "HEAD"}},
+				{new String[]{"diff", "--textconv", "HEAD"}},
+				{new String[]{"status", "--ignore-submodules=none"}},
+				{new String[]{"-c", "core.fsmonitor=marker", "status"}},
+				// Git accepts an abbreviation of "--textconv"
+				{new String[]{"diff", "--textco", "HEAD"}},
+				// Each starts a program that the repository names, or enters submodules
+				{new String[]{"add", "-p"}},
+				{new String[]{"add", "-i"}},
+				{new String[]{"checkout", "--merge", "HEAD"}},
+				{new String[]{"commit", "--allow-empty", "--trailer", "key: value"}},
+				{new String[]{"commit", "--allow-empty", "--dry-run"}},
+				{new String[]{"commit", "--allow-empty", "--short"}},
+				{new String[]{"worktree", "remove", "folder"}}
+			};
+	}
+
+	/**
 	 * Verifies that cloning a repository over another protocol than the local one fails and starts no program that the
 	 * environment names for that protocol.
 	 *

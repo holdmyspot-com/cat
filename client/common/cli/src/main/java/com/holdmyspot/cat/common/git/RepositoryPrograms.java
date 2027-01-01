@@ -24,27 +24,26 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
-import java.util.regex.Pattern;
 
 /**
  * Changes a Git command so that it runs no program that its repository's configuration or hooks name, so that code
- * which can write the repository cannot have a program run wherever the command runs. Only a subcommand of
- * {@link AllowedSubcommand} is accepted. Hooks do not run, whether a hooks folder holds them or any configuration, the
- * system's and the user's included, defines them. Filter programs that the system's configuration, the user's
- * configuration or the command's own environment names still run. An {@code init} in a folder whose {@code .git} holds
- * no {@code HEAD} does not turn off a hook that the configuration in that {@code .git} defines. A hook or filter that
- * another process configures after the command lists the configured ones is not covered.
+ * which can write the repository cannot have a program run wherever the command runs. Only a command that
+ * {@link AllowedSubcommand} accepts runs: one of its subcommands, with the options and settings that it lists.
+ * Hooks do not run, whether a hooks folder holds them or any configuration, the system's and the user's included,
+ * defines them. Filter programs that the system's configuration, the user's configuration or the command's own
+ * environment names still run. An {@code init} in a folder whose {@code .git} holds no {@code HEAD} does not turn off a
+ * hook that the configuration in that {@code .git} defines. A hook or filter that another process configures after the
+ * command lists the configured ones is not covered.
  * <p>
- * The programs that a submodule's configuration names do not run either, because no command enters a submodule, except
- * {@code worktree remove} without {@code --force}. {@code status} and {@code diff} report a changed submodule commit,
- * but not the uncommitted changes inside a submodule, and {@code add} leaves each submodule that the index records
- * unchanged in the index.
+ * The programs that a submodule's configuration names do not run either, because no command enters a submodule.
+ * {@code status} and {@code diff} report a changed submodule commit, but not the uncommitted changes inside a
+ * submodule, and {@code add} leaves each submodule that the index records unchanged in the index.
  * <p>
  * As Git does, {@code status} and {@code diff} leave out the changed commit of an ignored submodule: one whose
  * {@code submodule.<name>.ignore} setting, in the configuration or else in {@code .gitmodules}, is {@code all}, or, if
  * neither sets it, any submodule when {@code diff.ignoreSubmodules} is {@code all}. A {@code diff} reports such a
- * commit all the same if it names a revision other than {@code HEAD}, or a path without {@code --} before it, or gives
- * an option's value as a separate word. A {@code diff} also reports a staged removal of an ignored submodule.
+ * commit all the same if it names a revision other than {@code HEAD}, or a path without {@code --} before it. A
+ * {@code diff} also reports a staged removal of an ignored submodule.
  */
 final class RepositoryPrograms
 {
@@ -76,12 +75,6 @@ final class RepositoryPrograms
 	 * to run in it: far more than a project uses, and few enough to hold and to turn off on a command line.
 	 */
 	private static final int MAXIMUM_CONFIGURED_NAMES = 1000;
-	/**
-	 * The options of {@code git add} that have it add files although the command names no path: those that take every
-	 * changed file, alone or among other short options.
-	 */
-	private static final Pattern ALL_FILES_OPTION = Pattern.compile(
-		"--all|--update|--no-ignore-removal|-[a-zA-Z]*[Au][a-zA-Z]*");
 
 	/**
 	 * Changes a Git command so that it runs no program that the repository names, and keeps it out of submodules. To
@@ -90,8 +83,8 @@ final class RepositoryPrograms
 	 * @param builder  the command, whose first word is the Git program and whose directory is the repository or a folder
 	 *                 in it; this method changes its words and environment
 	 * @param launcher starts each Git process that inspects the repository
-	 * @throws UnsupportedOperationException if {@link AllowedSubcommand} does not hold the command's subcommand, before
-	 *                                       any Git process starts
+	 * @throws UnsupportedOperationException if {@link AllowedSubcommand} refuses the command, before any Git process
+	 *                                       starts
 	 * @throws IOException                   if the repository cannot be inspected, it configures a filter that a command
 	 *                                       line cannot override, or configuration defines a hook that a command line
 	 *                                       cannot turn off
@@ -301,8 +294,8 @@ final class RepositoryPrograms
 	}
 
 	/**
-	 * Indicates whether an {@code add} command names files to add, by a path or by an option that takes every changed
-	 * file. A command that names none adds nothing, and it would add every file if it held only exclusions.
+	 * Indicates whether an {@code add} command names files to add, by a path or by {@code --all}, which takes every
+	 * changed file. A command that names none adds nothing, and it would add every file if it held only exclusions.
 	 *
 	 * @param words the words that follow the subcommand
 	 * @return {@code true} if the command names files
@@ -312,7 +305,7 @@ final class RepositoryPrograms
 		int separator = words.indexOf("--");
 		boolean namesPathsAfterSeparator = separator != -1 && separator < words.size() - 1;
 		return namesPathsAfterSeparator ||
-			words.stream().anyMatch(word -> !word.startsWith("-") || ALL_FILES_OPTION.matcher(word).matches());
+			words.stream().anyMatch(word -> !word.startsWith("-") || word.equals("--all"));
 	}
 
 	/**
