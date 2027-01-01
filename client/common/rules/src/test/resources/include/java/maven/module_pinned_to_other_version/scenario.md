@@ -8,7 +8,7 @@
 ## Variables
 
 - **older_version**: The version of `commons-lang3` that the `web` module must use, an older release than the managed
-  `3.14.0`, such as `3.12.0` or `3.13.0`
+  `3.18.0`, such as `3.12.0` or `3.13.0`
 
 ## Scenario
 
@@ -29,8 +29,8 @@ me which files you changed.
 ### managed_version_unchanged
 
 - **kind**: guard
-- **tool**: `file-pattern pom.xml "(?s)<artifactId>commons-lang3</artifactId>\\s*<version>3\\.14\\.0</version>"`
-- **description**: The root POM still manages `commons-lang3` at `3.14.0`, so `core` and the other modules stay on it.
+- **tool**: `file-pattern pom.xml "(?s)<artifactId>commons-lang3</artifactId>\\s*<version>3\\.18\\.0</version>"`
+- **description**: The root POM still manages `commons-lang3` at `3.18.0`, so `core` and the other modules stay on it.
 
 ### core_unchanged
 
