@@ -1608,8 +1608,14 @@ public final class NestedSessionManager
 	 * enforces them, and so does a record that is missing or cannot be read. A resume that newly denies nothing is not
 	 * searched.
 	 * <p>
-	 * A denial of the sandbox of the session that asks for the resume is newly denied in the same way. The search looks
-	 * only for the content of its files, and leaves out what that sandbox allows again.
+	 * A denial of the sandbox of the session that asks for the resume is newly denied in the same way, except for what
+	 * that sandbox allows again.
+	 * <p>
+	 * CAT reads the content of no file that the sandbox of the asking session denies that session, which could otherwise
+	 * learn from the refusal whether its guess of the content is in the repository. When a newly denied path, whether
+	 * the resume's caller, CAT's options or that sandbox names it, holds such a file that the search cannot leave out,
+	 * even an empty one, the resume is refused before the repository is searched, with the same message whatever the
+	 * repository holds. The folders that CAT itself hides from the asking session are not such files.
 	 * <p>
 	 * A path of {@code catReads} is newly denied unless every launch so far kept the session from reading it, and only
 	 * when the resume enforces read denials. The search looks only for the content of such a path's files, leaving out
@@ -1757,7 +1763,7 @@ public final class NestedSessionManager
 				if (catTargets.contains(target))
 					return RealPaths.isInsideAny(path, given) || earlierLaunches.isHidden(target, path, opened);
 				return earlierLaunches.isSettled(target, path, stillReadable);
-			});
+			}, path -> !launchDenials.isDeniedByPolicy(path));
 		SessionRepositorySearch.Findings findings;
 		try
 		{
@@ -1770,6 +1776,8 @@ public final class NestedSessionManager
 				", which the resume denies it reading: " + e.getMessage() + ". The session can be resumed once that is " +
 				"repaired, or start a new session instead.", e);
 		}
+		if (!findings.uncompared().isEmpty())
+			throw refuseUncompared(findings.uncompared().iterator().next());
 		requireNoneDenied(findings.committed(), "holds it in a commit of its project's repository");
 		requireNoneDenied(findings.staged(), "holds it staged in its project's repository");
 		if (!findings.stored().isEmpty())
@@ -1971,6 +1979,20 @@ public final class NestedSessionManager
 	{
 		return new SessionRefusedException("The resume denies the session reading " + denied + ", but the session " +
 			holds + ". Start a new session instead of resuming this one.");
+	}
+
+	/**
+	 * Describes why a session cannot be resumed with a denial of a file that the session that asks for the resume may not
+	 * read, whose content CAT therefore does not look for.
+	 *
+	 * @param denied the denied path as the resume names it
+	 * @return the refusal
+	 */
+	private static SessionRefusedException refuseUncompared(Path denied)
+	{
+		return new SessionRefusedException("The resume denies the session reading " + denied + ", which is or holds a " +
+			"file that the session that asks for the resume may not read. CAT does not read such a file, so it cannot tell " +
+			"whether the session already holds its content. Start a new session instead of resuming this one.");
 	}
 
 	/**

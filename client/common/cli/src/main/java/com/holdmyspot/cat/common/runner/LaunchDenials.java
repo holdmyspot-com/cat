@@ -206,6 +206,18 @@ public final class LaunchDenials
 	}
 
 	/**
+	 * Indicates whether the sandbox of the session that asks for the launch denies that session reading a path.
+	 *
+	 * @param path a real path
+	 * @return {@code true} if a denial of that sandbox names {@code path} or a folder that holds it, no folder of CAT's
+	 *   between the two holds {@code path}, and that session does not read it nonetheless
+	 */
+	boolean isDeniedByPolicy(Path path)
+	{
+		return findPolicyDenialOf(path).isPresent();
+	}
+
+	/**
 	 * Returns the paths that the asking session's sandbox denies reading, apart from those inside a path that it allows
 	 * again.
 	 *

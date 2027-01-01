@@ -1322,11 +1322,22 @@ session.
 	The read denials of the sandbox of the session that asks for the resume count too, as they stand at the time of the
 	resume. CAT records them at the start and at each resume. When one keeps the session from reading a path that some
 	earlier launch did not, CAT refuses the resume if the session's project, or the copy of it as the session received it,
-	holds a file or link at a place that is newly denied, or Git data that may record one, or if the object store holds
-	the content of a newly denied file. What that sandbox allows again inside such a denial does not count. For these
-	denials CAT looks in no commit or index for a file at their place, so it does not find a file whose content has
-	changed since the session committed it. For example, you add a read denial of the project's `notes.txt` to your
-	settings after the session started, and the start committed that file: the resume is refused.
+	holds a file or link at a place that is newly denied, or Git data that may record one, or if a newly denied file
+	exists, as the next paragraph describes. What that sandbox allows again inside such a denial does not count. For
+	example, you add a read denial of the project's `notes.txt` to your settings after the session started, and the
+	start committed that file: the resume is refused.
+
+	CAT never reads or hashes a file that the asking session's own sandbox denies that session. Otherwise the session
+	could learn whether its guess of the file's content is right: it could name the file with `--cat-deny-read`, or
+	remove it from the record of what earlier launches denied, put the guess in the repository, and see whether CAT
+	refuses the resume. So when a resume would have to compare the content of such a file, however the resume names the
+	file, CAT refuses it before it searches the repository, with the same message whatever the repository holds. An empty
+	file counts too. A file that the record lists as denied at every earlier launch is not read and does not refuse the
+	resume. For example, you add a read denial of `~/notes.txt` to your settings after a sandboxed session started a
+	nested session: when the first session asks to resume the nested one, CAT refuses, even if the nested session never
+	held that content, and the way on is to start a new session. CAT searches as described above for the files that the
+	asking session may read, for a resume that no sandboxed session asks for, and for the folders that CAT itself hides
+	from the asking session, which hold copies of what sessions were given.
 
 	CAT refuses a resume that it searches when it cannot tell what the repository holds, names what failed, and says that the session
 	can be resumed once that is repaired. The refusal names a denied path only as the launch or the settings name it,

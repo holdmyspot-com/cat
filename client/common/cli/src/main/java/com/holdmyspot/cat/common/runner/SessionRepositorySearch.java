@@ -28,7 +28,8 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 /**
  * Searches the repository of a session's project for files that a resume denies the session reading. It looks for their
  * paths in every commit of the object store and every index, and for the content of the denied files among the objects
- * of the store. The session can write that repository, so the search runs no program that it names, reads only files
+ * of the store. It reads the content of no file that the session that asked for the resume may not read. The session
+ * can write that repository, so the search runs no program that it names, reads only files
  * below its {@code .git} folder, and refuses a repository that it cannot read completely. Git runs with an empty home
  * that each search creates below {@code .cat/search-homes} in the user's home directory and deletes when it ends.
  */
@@ -86,6 +87,11 @@ public final class SessionRepositorySearch
 	 * that it can leave out.
 	 */
 	private final BiPredicate<Path, Path> isSettled;
+	/**
+	 * Indicates whether the session that asked for the resume may read the file at a real path. The search reads the
+	 * content of no other file, so that its result cannot tell that session what such a file holds.
+	 */
+	private final Predicate<Path> mayRead;
 
 	/**
 	 * Creates a search.
@@ -101,10 +107,11 @@ public final class SessionRepositorySearch
 	 * @param isSettled         indicates whether the search can leave out the content of a path, given the real path of
 	 *                          a denied file or folder and a real path that is it or lies below it, such as because the
 	 *                          session has never been able to read that path
+	 * @param mayRead           indicates whether the session that asked for the resume may read the file at a real path
 	 * @throws NullPointerException if any argument is null
 	 */
 	public SessionRepositorySearch(Path project, Map<String, String> parentEnvironment, ExecutableFiles executables,
-		Platform platform, Clock clock, Limits limits, BiPredicate<Path, Path> isSettled)
+		Platform platform, Clock clock, Limits limits, BiPredicate<Path, Path> isSettled, Predicate<Path> mayRead)
 	{
 		requireThat(project, "project").isNotNull();
 		requireThat(parentEnvironment, "parentEnvironment").isNotNull();
@@ -113,6 +120,7 @@ public final class SessionRepositorySearch
 		requireThat(clock, "clock").isNotNull();
 		requireThat(limits, "limits").isNotNull();
 		requireThat(isSettled, "isSettled").isNotNull();
+		requireThat(mayRead, "mayRead").isNotNull();
 
 		this.project = project;
 		this.parentEnvironment = parentEnvironment;
@@ -122,13 +130,15 @@ public final class SessionRepositorySearch
 		this.clock = clock;
 		this.limits = limits;
 		this.isSettled = isSettled;
+		this.mayRead = mayRead;
 	}
 
 	/**
 	 * Finds which of the places, and which of the denied files' content, the repository holds. A commit counts whether
 	 * or not a ref or a reflog entry reaches it. The search ends at the first file that it finds at a place, and at the
 	 * first object that holds a denied file's content, so the result names only what it found up to then. With no place
-	 * and no denied file, nothing is searched.
+	 * and no denied file, nothing is searched. Nothing of the repository is searched either when a newly denied file that
+	 * the search cannot leave out is one that the session that asked for the resume may not read.
 	 *
 	 * @param places         the places of the repository to look at
 	 * @param deniedFiles    the files and folders that the resume's caller newly denies the session reading, and the
@@ -146,13 +156,21 @@ public final class SessionRepositorySearch
 	public Findings find(Collection<Place> places, Collection<Path> deniedFiles, Collection<Path> catDeniedFiles,
 		Collection<Path> suppliedFiles, Predicate<String> isWithheld) throws IOException
 	{
-		Findings findings = new Findings(new LinkedHashSet<>(), new LinkedHashSet<>(), new LinkedHashSet<>());
+		Findings findings = new Findings(new LinkedHashSet<>(), new LinkedHashSet<>(), new LinkedHashSet<>(),
+			new LinkedHashSet<>());
 		if (places.isEmpty() && deniedFiles.isEmpty() && catDeniedFiles.isEmpty())
 			return findings;
 
 		SearchDeadline deadline = new SearchDeadline(clock, limits.time());
 		try
 		{
+			// Looked at before the repository, so that the outcome does not depend on what the repository holds
+			List<Path> newlyDenied = new ArrayList<>(deniedFiles);
+			newlyDenied.addAll(catDeniedFiles);
+			findings.uncompared().addAll(DeniedBlobs.findUncomparable(project, newlyDenied, isWithheld, isSettled, mayRead,
+				deadline));
+			if (!findings.uncompared().isEmpty())
+				return findings;
 			List<String> gitFolders = SearchableRepository.findGitFolders(project, deadline);
 			Path searchHomes = Files.createDirectories(platform.homeDirectory(parentEnvironment).resolve(SEARCH_HOMES));
 			try (TemporaryDirectories scratch = new TemporaryDirectories())
@@ -163,14 +181,14 @@ public final class SessionRepositorySearch
 				for (String gitFolder : gitFolders)
 					requireReadableHistory(git, gitFolder);
 				Map<String, Path> deniedById = DeniedBlobs.findIds(git, project, deniedFiles, isWithheld, isSettled,
-					deadline);
+					mayRead, deadline);
 				Map<String, Path> catById = DeniedBlobs.findIds(git, project, catDeniedFiles, isWithheld, isSettled,
-					deadline);
+					mayRead, deadline);
 				// CAT's folders hold copies of what sessions were given, which the resume does not keep from this one
 				if (!catById.isEmpty())
 				{
 					catById.keySet().removeAll(DeniedBlobs.findIds(git, project, suppliedFiles, _ -> false,
-						(_, path) -> !Files.isReadable(path), deadline).keySet());
+						(_, path) -> !Files.isReadable(path), mayRead, deadline).keySet());
 				}
 				catById.forEach(deniedById::putIfAbsent);
 				findObjects(git, places, deniedById, findings);
@@ -531,11 +549,13 @@ public final class SessionRepositorySearch
 	/**
 	 * What the search found in the repository before it ended.
 	 *
-	 * @param committed files that a commit holds
-	 * @param staged    files that an index holds
-	 * @param stored    denied files whose content the object store holds
+	 * @param committed  files that a commit holds
+	 * @param staged     files that an index holds
+	 * @param stored     denied files whose content the object store holds
+	 * @param uncompared denied files and folders that hold a file that the search cannot leave out and that the session
+	 *                   that asked for the resume may not read; when there is one, nothing of the repository was searched
 	 */
-	public record Findings(Set<HeldEntry> committed, Set<HeldEntry> staged, Set<Path> stored)
+	public record Findings(Set<HeldEntry> committed, Set<HeldEntry> staged, Set<Path> stored, Set<Path> uncompared)
 	{
 	}
 }

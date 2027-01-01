@@ -64,6 +64,8 @@ import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
 
 /**
  * Starts Claude Code sessions in a harness home of the caller's choice through {@link ClaudeRunner#start}, with a
@@ -3328,8 +3330,9 @@ public final class ClaudeHarnessHomeLaunchTest
 	}
 
 	/**
-	 * Verifies that a resume is refused whose asking session's sandbox newly denies reading a file that the session
-	 * holds, either as the copy that its start made or as content that it committed to its project's repository.
+	 * Verifies that a resume is refused whose asking session's sandbox newly denies reading a file: one that the session
+	 * holds as the copy that its start made, or one outside the project, which CAT does not read to compare it with what
+	 * the session committed to its project's repository.
 	 *
 	 * @param inProject indicates whether the file lies in the project, rather than outside it
 	 * @throws IOException          if a fixture cannot be created or a launch fails
@@ -3361,7 +3364,7 @@ public final class ClaudeHarnessHomeLaunchTest
 			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
 				() -> launch.start(launch.fakeClaude(), workspace));
 
-			String held = "holds its content in its project's repository";
+			String held = "may not read";
 			if (inProject)
 				held = "already holds it in";
 			requireThat(refusal.getMessage(), "message").contains(secret.toString()).contains(held);
@@ -3394,11 +3397,87 @@ public final class ClaudeHarnessHomeLaunchTest
 			git.run("add", "--", "notes.txt");
 			commit(git, "--message", "notes");
 
-			Path late = Files.writeString(launch.root.resolve("late.secret"), "the late secret\n");
-			launch.sandboxBound = new ChildPolicy(List.of(launch.root), List.of(), List.of(kept, folder, late),
+			launch.sandboxBound = new ChildPolicy(List.of(launch.root), List.of(), List.of(kept, folder),
 				List.of(allowed), Set.of(Launch.GATEWAY_HOST), false);
 			launch.start(launch.fakeClaude(), workspace).close();
 		}
+	}
+
+	/**
+	 * Returns the ways in which a resume can name a file that the asking session's sandbox denies it reading.
+	 *
+	 * @return for each case, whether CAT's {@code --cat-deny-read} names the file too
+	 */
+	@DataProvider
+	public static Object[][] unreadableByRequester()
+	{
+		return new Object[][]{{false}, {true}};
+	}
+
+	/**
+	 * Verifies that a resume is refused with one message, whether or not the session's project repository holds the
+	 * file's content, that denies a file which the asking session's sandbox denies reading and which the record of what
+	 * the start denied no longer lists, so that the outcome tells nothing about the file.
+	 *
+	 * @param namedByCat indicates whether CAT's {@code --cat-deny-read} names the file too
+	 * @throws IOException          if a fixture cannot be created or a launch fails
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(dataProvider = "unreadableByRequester", timeOut = 60_000)
+	public void resumeNeverComparesUnreadableContent(boolean namedByCat)
+		throws IOException, InterruptedException
+	{
+		try (Launch launch = new Launch())
+		{
+			launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+			Path workspace = Files.createDirectories(launch.root.resolve("workspace"));
+			Path secret = Files.writeString(launch.root.resolve("outside.secret"), "the outside secret\n");
+			launch.confine();
+			launch.sandboxBound = launch.boundDenying(List.of(secret));
+			Path session = startResumable(launch, workspace);
+			removeFromRecord(session, secret);
+			if (namedByCat)
+				launch.catDeniedReads = List.of(secret);
+
+			SessionRefusedException withoutContent = expectThrows(SessionRefusedException.class,
+				() -> launch.start(launch.fakeClaude(), workspace));
+
+			Path project = session.resolve("project");
+			Files.writeString(project.resolve("notes.txt"), Files.readString(secret));
+			Git git = new Git(project);
+			git.run("add", "--", "notes.txt");
+			commit(git, "--message", "notes");
+
+			SessionRefusedException withContent = expectThrows(SessionRefusedException.class,
+				() -> launch.start(launch.fakeClaude(), workspace));
+
+			requireThat(withContent.getMessage(), "withContent").isEqualTo(withoutContent.getMessage()).
+				contains(secret.toString()).contains("may not read");
+		}
+	}
+
+	/**
+	 * Removes a file from the record of what every launch of a session denied it reading.
+	 *
+	 * @param session the session's folder
+	 * @param file    the file
+	 * @throws IOException if the record cannot be rewritten
+	 */
+	private static void removeFromRecord(Path session, Path file) throws IOException
+	{
+		Path record = session.resolve("control/denied-reads.json");
+		JsonMapper json = JsonMapper.builder().build();
+		ObjectNode content = (ObjectNode) json.readTree(Files.readString(record));
+		String removed = file.toRealPath().toString();
+		for (String name : List.of("paths", "hidden_paths"))
+		{
+			List<String> kept = content.path(name).valueStream().map(JsonNode::stringValue).
+				filter(path -> !path.equals(removed)).toList();
+			requireThat(kept.size(), "kept.size()").isEqualTo(content.path(name).size() - 1);
+			ArrayNode paths = content.putArray(name);
+			kept.forEach(paths::add);
+		}
+		Files.writeString(record, json.writeValueAsString(content));
 	}
 
 	/**

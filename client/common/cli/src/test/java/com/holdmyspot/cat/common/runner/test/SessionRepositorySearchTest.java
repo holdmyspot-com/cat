@@ -393,6 +393,63 @@ public final class SessionRepositorySearchTest
 	}
 
 	/**
+	 * Lists the ways in which a denied path holds a file that the session that asked for the resume may not read: as the
+	 * denied file itself, with content or empty, and as the file that a link in a denied folder leads to.
+	 *
+	 * @return the form of the denied path
+	 */
+	@DataProvider(name = "unreadableToRequester")
+	public Object[][] unreadableToRequester()
+	{
+		return new Object[][]
+		{
+			{"file"},
+			{"emptyFile"},
+			{"link"}
+		};
+	}
+
+	/**
+	 * Verifies that the search compares no content when a denied path holds a file that the session that asked for the
+	 * resume may not read, even though the repository holds that file's content.
+	 *
+	 * @param form how the denied path holds the file
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test(dataProvider = "unreadableToRequester")
+	public void comparesNoUnreadableFile(String form) throws IOException
+	{
+		try (TemporaryDirectories scope = new TemporaryDirectories();
+			TestJvmScope jvm = new TestJvmScope())
+		{
+			Path root = scope.add(Files.createTempDirectory(jvm.temporaryDirectory(), "search-unreadable-"));
+			Path project = repositoryWithCommit(root);
+			write(project.resolve("notes.txt"), SECRET);
+			new Git(project).run("hash-object", "-w", "--", "notes.txt");
+			String content = SECRET;
+			if (form.equals("emptyFile"))
+				content = "";
+			Path secret = Files.writeString(root.resolve("secret.key"), content, UTF_8);
+			Path denied = secret;
+			if (form.equals("link"))
+			{
+				denied = Files.createDirectory(root.resolve("denied"));
+				Files.createSymbolicLink(denied.resolve("link.key"), secret);
+			}
+			Path unreadable = secret.toRealPath();
+			String home = root.resolve("user-home").toString();
+			SessionRepositorySearch search = new SessionRepositorySearch(project,
+				Map.of("PATH", System.getenv("PATH"), "HOME", home, "USERPROFILE", home), Yielding.executableFiles(),
+				Platform.current(), Clock.systemUTC(), Limits.DEFAULT, (_, _) -> false, path -> !path.equals(unreadable));
+
+			Findings findings = search.find(List.of(), List.of(denied), List.of(), List.of(), _ -> false);
+
+			requireThat(findings.uncompared(), "uncompared").isEqualTo(Set.of(denied));
+			requireThat(findings.stored(), "stored").isEmpty();
+		}
+	}
+
+	/**
 	 * Verifies that a denied file whose content cannot be read makes the search refuse, because it cannot tell whether
 	 * the repository holds that content.
 	 *
@@ -1016,7 +1073,7 @@ public final class SessionRepositorySearchTest
 					visited.add(path);
 					clock.advance(Duration.ofMinutes(2));
 					return false;
-				});
+				}, _ -> true);
 
 			IOException refusal = expectThrows(IOException.class, () ->
 				search.find(List.of(), List.of(denied), List.of(), List.of(), _ -> false));
@@ -1149,7 +1206,7 @@ public final class SessionRepositorySearchTest
 		String home = root.resolve("user-home").toString();
 		return new SessionRepositorySearch(root.resolve("project"),
 			Map.of("PATH", System.getenv("PATH"), "HOME", home, "USERPROFILE", home), executables, platform, clock,
-			limits, (_, _) -> false);
+			limits, (_, _) -> false, _ -> true);
 	}
 
 	/**
