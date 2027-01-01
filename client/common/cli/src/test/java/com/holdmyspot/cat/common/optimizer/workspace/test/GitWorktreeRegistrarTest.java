@@ -141,14 +141,21 @@ public final class GitWorktreeRegistrarTest
 
 	/**
 	 * Returns each entry of a repository that CAT reads to tell whether a locked registration names a worktree: the
-	 * folder of the registrations, one registration's folder and that registration's {@code gitdir} file.
+	 * folder of the registrations, one registration's folder and that registration's {@code gitdir} file. Each comes
+	 * with the path that the refusal names when the user may not read that entry.
 	 *
-	 * @return one case for each entry, relative to the project
+	 * @return one case for each entry: the entry and the named path, both relative to the project
 	 */
 	@DataProvider
 	public Object[][] registrationEntries()
 	{
-		return new Object[][]{{".git/worktrees"}, {".git/worktrees/worktree"}, {".git/worktrees/worktree/gitdir"}};
+		return new Object[][]
+		{
+			{".git/worktrees", ".git/worktrees"},
+			// The folder's own attributes can still be read, so the first failure is on the lock inside it
+			{".git/worktrees/worktree", ".git/worktrees/worktree/locked"},
+			{".git/worktrees/worktree/gitdir", ".git/worktrees/worktree/gitdir"}
+		};
 	}
 
 	/**
@@ -156,10 +163,11 @@ public final class GitWorktreeRegistrarTest
 	 * when the user may not read an entry that tells whether a locked registration names the worktree.
 	 *
 	 * @param entry the entry, relative to the project
+	 * @param named the path that the refusal names, relative to the project
 	 * @throws IOException if the test filesystem cannot be used
 	 */
 	@Test(dataProvider = "registrationEntries")
-	public void keepsWorktreeWithUnreadableRegistration(String entry) throws IOException
+	public void keepsWorktreeWhenRegistrationUnreadable(String entry, String named) throws IOException
 	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
@@ -185,7 +193,7 @@ public final class GitWorktreeRegistrarTest
 
 				String refusal = removalRefusal(registrar, project, campaign);
 
-				requireThat(refusal, "refusal").contains("cannot read " + unreadable);
+				requireThat(refusal, "refusal").contains("cannot read " + project.resolve(named) + ",");
 				requireThat(document, "document").isRegularFile();
 			}
 			finally
@@ -197,13 +205,79 @@ public final class GitWorktreeRegistrarTest
 	}
 
 	/**
+	 * What a test puts in place of a registration's {@code gitdir} file, which Git writes as a regular file.
+	 */
+	private enum IrregularBacklink
+	{
+		/**
+		 * A symbolic link to the file that Git wrote, moved elsewhere.
+		 */
+		SYMBOLIC_LINK,
+		/**
+		 * An empty folder.
+		 */
+		FOLDER
+	}
+
+	/**
+	 * Returns each replacement of a registration's {@code gitdir} file that is not a regular file.
+	 *
+	 * @return one case for each replacement
+	 */
+	@DataProvider
+	public Object[][] irregularBacklinks()
+	{
+		return new Object[][]{{IrregularBacklink.SYMBOLIC_LINK}, {IrregularBacklink.FOLDER}};
+	}
+
+	/**
+	 * Verifies that removing a worktree that lost its {@code .git} file is refused, naming the file, when a locked
+	 * registration's {@code gitdir} is not a regular file, so that CAT cannot tell which worktree it names.
+	 *
+	 * @param replacement what stands in place of the {@code gitdir} file
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test(dataProvider = "irregularBacklinks")
+	public void keepsWorktreeWhenBacklinkIsNotRegular(IrregularBacklink replacement) throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-registrar-"));
+			Path project = repository(root);
+			Path campaign = campaign(project);
+			Path worktree = GitWorktreeRegistrar.worktreeOf(campaign);
+			GitWorktreeRegistrar registrar = new GitWorktreeRegistrar(Yielding.fileReplacer());
+			registrar.add(project, campaign);
+			Path document = document(worktree);
+			new Git(project).run("worktree", "lock", worktree.toString());
+			Files.delete(worktree.resolve(".git"));
+			Path backlink = project.resolve(".git/worktrees/worktree/gitdir");
+			switch (replacement)
+			{
+				case SYMBOLIC_LINK -> swapForLink(backlink, root.resolve("backlink"));
+				case FOLDER ->
+				{
+					Files.delete(backlink);
+					Files.createDirectory(backlink);
+				}
+			}
+
+			String refusal = removalRefusal(registrar, project, campaign);
+
+			requireThat(refusal, "refusal").contains(backlink + " is not a regular file");
+			requireThat(document, "document").isRegularFile();
+			requireThat(project.resolve(".git/worktrees/worktree/locked"), "lock").isRegularFile();
+		}
+	}
+
+	/**
 	 * Verifies that removing a worktree that lost its {@code .git} file deletes it when the only locked registration
 	 * names another worktree, also with a stray file among the registrations, and keeps that registration.
 	 *
 	 * @throws IOException if the test filesystem cannot be used
 	 */
 	@Test
-	public void deletesWorktreeWhenAnotherIsLocked() throws IOException
+	public void deletesWorktreeWhenOnlyAnotherIsLocked() throws IOException
 	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{

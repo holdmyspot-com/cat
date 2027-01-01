@@ -340,13 +340,14 @@ public final class GitWorktreeRegistrar implements WorktreeRegistrar
 
 	/**
 	 * Refuses to delete a campaign's worktree through a link, while the worktree's registration is locked, which tells
-	 * Git to keep the worktree, or when CAT cannot read the registrations to tell whether a locked one names it. A locked
+	 * Git to keep the worktree, or when CAT cannot tell from the registrations whether a locked one names it. A locked
 	 * registration can name a worktree that has no {@code .git} file.
 	 *
 	 * @param project  the normalized absolute project
 	 * @param campaign the normalized absolute campaign directory
 	 * @throws WorktreeRefusedException if a link stands on the way to the worktree or the repository's registrations, the
-	 *                                  worktree's registration is locked, or CAT cannot read the registrations
+	 *                                  worktree's registration is locked, or CAT cannot tell whether a locked
+	 *                                  registration names the worktree
 	 * @throws IOException              if Git fails or a link cannot be read
 	 */
 	private static void requireDeletable(Path project, Path campaign) throws IOException
@@ -383,8 +384,9 @@ public final class GitWorktreeRegistrar implements WorktreeRegistrar
 	 *                 folder of registrations
 	 * @param worktree the normalized absolute worktree, on the way to which no link stands below the project
 	 * @return the lock file, or empty if no locked registration names the worktree
-	 * @throws WorktreeRefusedException if the folder of registrations cannot be listed, or a registration's lock, or a
-	 *                                  locked registration's {@code gitdir} file, cannot be read
+	 * @throws WorktreeRefusedException if the folder of registrations cannot be listed, a registration's lock cannot be
+	 *                                  read, or a locked registration's {@code gitdir} file cannot be read or is not a
+	 *                                  regular file
 	 */
 	private static Optional<Path> findNamingLock(Path common, Path worktree) throws WorktreeRefusedException
 	{
@@ -408,14 +410,25 @@ public final class GitWorktreeRegistrar implements WorktreeRegistrar
 					continue;
 				Path backlink = registration.resolve(BACKLINK_FILE);
 				examined = backlink;
-				// isNaming() takes a file that cannot be examined for a missing one, so this examines the file first
-				if (findAttributes(backlink, LinkOption.NOFOLLOW_LINKS).isPresent() && isNaming(registration, worktree))
+				// isNaming() takes a file that cannot be examined, or that is not a regular file, to name no worktree, so
+				// this examines the file first
+				Optional<BasicFileAttributes> attributes = findAttributes(backlink, LinkOption.NOFOLLOW_LINKS);
+				if (attributes.isEmpty())
+					continue;
+				if (!attributes.get().isRegularFile())
+					throw irregularBacklinkRefusal(worktree, backlink, lock);
+				if (isNaming(registration, worktree))
 					return Optional.of(lock);
 			}
 		}
 		catch (DirectoryIteratorException e)
 		{
 			throw unreadableRefusal(worktree, folder, e.getCause());
+		}
+		catch (WorktreeRefusedException e)
+		{
+			// The clause below would report this refusal as a failure to read a file, which it is not
+			throw e;
 		}
 		catch (IOException e)
 		{
@@ -446,7 +459,24 @@ public final class GitWorktreeRegistrar implements WorktreeRegistrar
 	}
 
 	/**
-	 * Creates the refusal to delete a worktree when CAT cannot tell whether a locked registration names it.
+	 * Creates the refusal to delete a worktree when a locked registration's {@code gitdir} file is not a regular file,
+	 * so that CAT cannot tell which worktree the registration names.
+	 *
+	 * @param worktree the worktree
+	 * @param backlink the {@code gitdir} file
+	 * @param lock     the registration's lock file
+	 * @return the refusal, which names the {@code gitdir} file and the lock file
+	 */
+	private static WorktreeRefusedException irregularBacklinkRefusal(Path worktree, Path backlink, Path lock)
+	{
+		return new WorktreeRefusedException(backlink + " is not a regular file, so CAT cannot tell whether the locked " +
+			"registration that holds it names " + worktree + ", and leaves the worktree in place. Replace it with a " +
+			"regular file that holds the path of the .git file of the registration's worktree, or delete " + lock +
+			" to unlock the registration, then try again.");
+	}
+
+	/**
+	 * Creates the refusal to delete a worktree when CAT cannot read what tells whether a locked registration names it.
 	 *
 	 * @param worktree   the worktree
 	 * @param unreadable the file or folder that cannot be read
