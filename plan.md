@@ -174,6 +174,14 @@ Rule triggers still missed on Claude Haiku (not part of that round):
   wrote, without reading the external waits rule. One observation, not measured. Take it up with the next change to
   trigger wording.
 
+### Gap repairs, asked 2027-01-01
+
+- Approve the key and token command forms of WI-520 (recommendation: yes, with registration of scripts required).
+- A requester restricted only by a hook or a rule such as `Bash(cat x)` cannot have that restriction copied to the
+  session it requests: document it (recommendation), or refuse requests from such sessions.
+- Archives and patches may hold a denied file's content: document the limit (recommendation), or leave every archive out
+  of copies.
+
 ## 1. Working rules for implementers
 
 - **Placement:**
@@ -1448,6 +1456,16 @@ check alone cannot pass a claim about agent behavior. Record an unavailable tran
 | R-I325 | (Decided, 2026-12-30.) Reading a prompt test's workspace stops with an error above 100,000 entries or 256 MiB. Resolving a path follows at most 40 links. A link target has at most 256 names. The names of link targets, and each variable that a file names, count toward the 100,000. | D399 | WI-475 | U: `WorkspaceLimitsTest` covers the limits of R-I326; `PromptTestFileLimitsTest`, `DraftLimitsTest` and the read limit cases of `OptimizerCoreTest`, `LintRecordTest` and `ContractWorkspaceTest` cover the read limits of prompt test files, draft folders, `values.json` and `lint.json`. |
 | R-I326 | (Decided, 2026-12-30.) A value used in a workspace file's name or link target has at most 255 characters, a filled path or link target at most 4,096, and the filled files of one workspace at most 256 MiB. A placeholder name of any length does not overflow the stack. | D399 | WI-475 | U: `WorkspaceLimitsTest.copiesPlaceholderNameOfManyWords`, `limitsValueUsedInFileName`, `limitsValueUsedInLinkTarget`, `limitsFilledFilePath`, `limitsFilledLinkTarget`, `limitsBytesOfCopiedWorkspace`, `limitsBytesOfTrialWorkspace`; run not recorded here. |
 | R-I327 | (Decided, 2026-12-30.) A Codex session that a nested session requests can read, and not change, the CAT plugin that the requesting session's commands run, on every platform where CAT starts it. | D398 | WI-450 | U and E: with WI-450 step 5; not written yet. |
+| R-I328 | Every read denial of a launch, including its requester's sandbox denials, applies to copies, evidence, links and sandbox rules. The narrower entry wins. | D401 | WI-510 | Tests listed in the item; not written yet. |
+| R-I329 | Every project, workspace and evidence copy is made by one copier that requires the launch's denials. The build fails on another copy path. | D401 | WI-511 | Tests listed in the item; not written yet. |
+| R-I330 | (User ruling, 2027-01-01.) When a launch denies a file, its copies hold no Git history. | D400 | WI-512 | Tests listed in the item; not written yet. |
+| R-I331 | Copies leave out a file with the same bytes as a file denied by name or as a denied login or key file. | D402 | WI-513 | Tests listed in the item; not written yet. |
+| R-I332 | A requested session cannot read what Claude Code's outside-read block or hidden credential locations keep from its requester. | D403 | WI-514 | Tests listed in the item; not written yet. |
+| R-I333 | A denied pattern covers matching files created during the session, where the platform can deny reads. | D401 | WI-516 | Tests listed in the item; not written yet. |
+| R-I334 | A login or configuration file created during a session stays unreadable to it. | D401 | WI-517 | Tests listed in the item; not written yet. |
+| R-I335 | (User ruling, 2027-01-01; forms await approval.) When the requesting or new session is sandboxed, a key or token command is accepted only in a fixed form. | D404 | WI-520 to WI-522 | Tests listed in the item; not written yet. |
+| R-I336 | (User ruling, 2027-01-01.) A check that lists bad cases and was bypassed twice is replaced by a list of safe cases or one point that the build checks. | D401 | WI-510 to WI-528 | Tests listed in the item; not written yet. |
+| R-I337 | Git run in a session's results runs no program that the session chose. | D401 | WI-527 | Tests listed in the item; not written yet. |
 
 ## 4. Premise gates (WI-0)
 
@@ -13770,6 +13788,407 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Tier and dependencies:** `executor-xhigh`. Needs WI-500, WI-502, WI-503 and WI-504. Sorting the files can start now.
 - **Status:** not started.
 
+### Choices applied to WI-510 to WI-529
+
+Applied from the security-gap decision of 2026-12-29; the user may overrule any of them. "Q" numbers are the ones the
+items below cite.
+
+- Q1: every launch that denies anything, login files included, copies no nested Git history (WI-512 drops its
+  inside-the-project condition).
+- Q2: the home folder is unreadable to a session except what it needs and what the user lists (rewrite WI-517 to carry
+  this before it starts).
+- Q3: a resume that denies anything the start did not is refused (WI-515).
+- Q4: every sandboxed session needs an approved key helper, or declares the files it reads (WI-518).
+- Q5 and unknown settings: refused in project files and below `sandbox` and `permissions`; hooks only when the user
+  lists them (WI-519, WI-523; the two items must share one list).
+- Q6: a denied folder's files are also left out wherever identical (WI-513).
+- Q7: the original repository's Git folder is unreadable when a file in it is denied (WI-512).
+- Q9: a directly launched session cannot read evidence Git data when a file is denied.
+- Q10: sessions receive only known environment variables. No item yet; first settle whether `HarnessEnvironment`
+  already does this.
+- Project hooks and MCP servers: a requested Claude Code session runs none (WI-524).
+- Git and key commands receive a fixed list of variables (WI-526).
+- WI-520 to WI-522 wait for the user's approval of the command forms.
+
+### Checks that apply to WI-510 to WI-519
+- Each behavior starts with a test that is run and seen to fail for the stated reason. A compile or fixture failure does not count.
+- `client/mvnw -q -f client/pom.xml -pl common/cli,codex/cli,claude/cli -am verify` passes, then gate 1.
+- A `security-*` review and a requirements review approve.
+- Parts that differ by platform pass the hosted Windows and macOS jobs before other work builds on them.
+- Live checks run on Claude only (D222).
+- Work is done in its own clone. Nothing is pushed. The result is a commit and the test-runtime report.
+- Code, tests and commit messages name no planning identifiers, except `// Requirement:` tags on tests.
+
+### WI-510 — Every read denial reaches every decision
+
+- **Problem:** `findCopyDenials` (`COMMON/NestedSessionManager.java:1173-1206`) decides from denials that are named or that CAT adds. A file that only the requester's sandbox denies stays in the copies, with all nested Git data (1203-1204). Also, CAT treats a re-allowed folder as readable even where a narrower denial lies inside it (`COMMON/LaunchDenials.java:289-294`, `COMMON/policy/ParentPolicy.java:34-37`, `COMMON/policy/ReadDenials.java:39-77`). Claude Code documents the opposite: a `denyRead` entry "stays blocked inside a broader `allowRead` directory".
+- **Outcome:** one object holds all read denials of a launch: `--deny-read`, login denials, and the requester's sandbox policy. Copies, evidence, link permissions and sandbox rules ask only that object. The narrower entry wins. A named denial still beats every re-allowance.
+- **Paths:** extend `COMMON/LaunchDenials.java`. Change `COMMON/NestedSessionManager.java`, `COMMON/CopyDenials.java`, `COMMON/CatDenials.java`, `COMMON/RequestedEvidence.java`, `COMMON/SessionRequestBroker.java` (1606-1639, 3739), `COMMON/policy/ParentPolicy.java`, `COMMON/policy/ReadDenials.java`, `CLAUDE/runner/ClaudeRunner.java` (560-604), `CODEX/runner/CodexRunner.java` (503-546).
+- **Tests first:**
+
+| Behavior | Test |
+|---|---|
+| Copies leave out a file that only the requester's sandbox denies | `NestedSessionManagerTest.leavesOutPathThatRequesterSandboxDenies` |
+| Such a denial also removes nested Git data | `NestedSessionManagerTest.leavesOutGitDataOfRequesterDenials` |
+| Both runners pass the policy on | `ClaudeRunnerTest` and `CodexRunnerTest`, `copiesLeaveOutRequesterSandboxDenials` |
+| A denial inside a re-allowed folder stays denied | `ParentPolicyTest`, `ReadDenialsTest`, `LaunchDenialsTest`, `deeperDenialInsideReallowanceStaysDenied` |
+| Evidence under such a denial is left out | `SessionRequestBrokerTest.leavesOutDeniedEvidenceInsideReallowance` |
+
+- **Must stay green:** `keepsReallowedEvidence`, `keepsGitDataWhenOnlyStateIsDenied`, `keepsGitDataWhenOnlyResultsAreDenied`.
+- **Decide first:** check in Codex's documentation or source whether its narrower entry also wins. If not, keep the order per harness in the policy reader, not in the shared class.
+- **Gate:** the common checks.
+- **Needs:** the WI-490 fix merged, because it edits the same files.
+- **Status:** not started.
+
+### WI-511 — One copier makes every copy a session can read
+
+- **Problem:** project, workspace and evidence copies use separate code (`COMMON/ProjectTree.java:88-120`; `NestedSessionManager.java:2449-2564`; `COMMON/RequestedEvidence.java:40-74`). Some overloads copy with no denials at all (`NestedSessionManager.java:2101-2103, 2386-2389, 2432-2434`). Each past fix had to be repeated in each place.
+- **Outcome:** session copies of projects, workspaces and requested evidence can be made only through `ProjectTree`, which requires WI-510's object. Evidence is filtered on the server before the session starts, because packing runs in the requester's own sandbox and cannot be trusted. While something is denied, the copier accepts only regular files, real folders and symbolic links, and refuses anything else by name.
+- **Build check:**
+  - Remove the overloads without denials and restrict the copying methods' visibility.
+  - Add a rule to `client/config/pmd.xml` that fails the build on `Files.copy`, `Files.walk`, `Files.walkFileTree` and `FileCopies.copy` in the three runner packages, outside a list of named classes.
+  - Give each exception a one-line reason. Current callers that need a decision include `RequestArchive`, `ResultsCopy`, `HarnessSessionTranscripts`, `RequestedPlugins`, `UserRuleTree`, `LocalMarketplace`, `SessionRequestBroker` and `NestedSessionManager`.
+  - The rule cannot see a copy written with plain streams. The review must check for that.
+- **Steps:**
+  1. Move the workspace walker into `ProjectTree` without changing behavior; existing tests stay green.
+  2. Add the tests below and make them pass.
+  3. Add the build rule. Show that it fails on a temporary violation, then remove the violation.
+- **Tests first:**
+
+| Behavior | Test |
+|---|---|
+| Evidence copies leave out what project copies leave out | `SessionRequestBrokerTest.evidenceLeavesOutSameEntriesAsProject` |
+| A folder entry that leads elsewhere is refused, however Java reports it | `NestedSessionManagerTest.refusesRedirectedFolderWhileReadingIsDenied`, on Windows with a junction and a mounted volume |
+| An entry of another kind, such as a named pipe, is refused | `NestedSessionManagerTest.refusesSpecialFileWhileReadingIsDenied` |
+
+- **Reuse:** `RealPaths.resolveUnlessLinked` and `findPassedLink`, as `LaunchDenials.java:145-170` does, so that Windows short names stay accepted.
+- **Must stay green:** `projectCopyKeepsOutsideLinks`, `refusesJunctionWhileReadingIsDenied`.
+- **Gate:** the common checks, the build-rule proof, and both Windows hosted jobs.
+- **Needs:** WI-510.
+- **Status:** not started.
+
+### WI-512 — A session that is denied a file gets no Git history
+
+- **Problem:** `COMMON/NestedGitData.java:65-112, 197-262` recognizes Git data by names and shapes. WI-485, WI-490 and WI-491 each extended it. Still copied are renamed loose objects, bundles, incomplete bare repositories and other version-control folders. When the source is itself a Git folder, its logs, index, worktrees and LFS files are copied too (215-224).
+- **Outcome:** when a denial applies, the copier leaves out:
+  - every `.git`, and each folder that it names;
+  - each folder that holds at least two of `HEAD`, `objects`, `refs`, `packed-refs`;
+  - `.hg`, `.svn`, `.jj`, `.bzr`, `CVS` and `_darcs` folders;
+  - each file that starts as a Git pack, a Git bundle, or a compressed Git object, whatever its name.
+
+  If the project or workspace is itself a Git folder, CAT refuses the launch and names it, because nothing would remain to copy.
+- **How it recognizes content:** pure Java. A bundle starts with `# v2 git bundle` or `# v3 git bundle`. A loose object is a zlib stream that begins with `blob`, `tree`, `commit` or `tag`, a size and a zero byte. Only the first bytes are read; today's check already opens each file (301-312).
+- **Paths:** `COMMON/NestedGitData.java`, `COMMON/ProjectTree.java`, `COMMON/NestedSessionManager.java`, and the help text in `COMMON/HarnessRunnerOptions.java`.
+- **Tests first** (`NestedSessionManagerTest`): `leavesOutRenamedLooseObject`, `leavesOutGitBundle`, `leavesOutIncompleteBareRepository`, `leavesOutOtherVersionControlFolders`, `refusesGitFolderAsSourceWhileReadingIsDenied`.
+- **End-to-end test:** `SessionRequestBrokerTest.requestedSessionHoldsNoContentOfDeniedFile`. The requester's sandbox denies one file that a nested repository has committed. No file of the session's project, workspace, evidence or first commit holds its content, plain or compressed.
+- **Must stay green:** `keepsPackFilesWithoutDenial`, `leavesOutRenamedPacksOfDenials`, `keepsLinkedOutsideRepository`.
+- **Gate:** the common checks.
+- **Needs:** WI-511. Q1 and Q7 can extend it.
+- **Limit to document:** archives and patches (Q8), and version-control systems not listed.
+- **Status:** not started.
+
+### WI-513 — Copies leave out a denied file under any name
+
+- **Problem:** copies leave files out by location. A hard link or a renamed copy is copied (`NestedSessionManager.java:2129-2130`). Login copies are found only at the same relative path (2845-2892, 3000-3030).
+- **Outcome:** the copier leaves out each non-empty regular file that has the same bytes as a file denied by name or a login or key file that CAT denies. It compares sizes first, then bytes. This also covers hard links on every platform without native code.
+- **Avoid revealing content:** a requester must not learn whether a file equals one that it cannot read. For a requested session, CAT compares only with denied files that the requester may read. Any other identical file is one that the requester can already read, so the session gains nothing.
+- **Paths:** `COMMON/ProjectTree.java`, `COMMON/LaunchDenials.java`, `COMMON/NestedSessionManager.java`.
+- **Tests first** (`NestedSessionManagerTest` unless named): `leavesOutHardLinkOfDeniedFile`, `leavesOutRenamedCopyOfDeniedFile`, `leavesOutRenamedLoginCopy`, `keepsDifferentFileOfSameSize`, `keepsEmptyFiles`, and `SessionRequestBrokerTest.requestRevealsNothingAboutUnreadableFile`.
+- **Gate:** the common checks. Measure copy time on a large project with and without a denial, and report both.
+- **Needs:** WI-512 first, because both edit the copier. Q6 decides whether folders are included.
+- **Limit to document:** parts of a denied file, edited copies, and empty files.
+- **Status:** not started.
+
+### WI-514 — A requested session keeps its requester's remaining read limits
+
+- **Problem:** part 2 above. `CLAUDE/policy/ClaudePolicyComputation.java:653-694` reads `denyRead`, credential files, `Read` rules and `--disallowedTools` only.
+- **Outcome:**
+  - If any settings file turns `blockReadsOutsideWorkingDirectories` on, the computed policy denies the documented roots and re-allows only the folders that Claude Code documents as reopened and that CAT can determine.
+  - For Claude Code 2.1.341 or later, or an unknown version, the policy denies the documented credential locations of the requester's home. It honors `sandbox.credentials.preset: "none"` and an exact `allowRead` only from user or managed settings. `~/.ssh/known_hosts`, `allowed_signers` and `*.pub` stay readable.
+  - Where CAT cannot tell, it denies.
+- **Paths:** `CLAUDE/policy/ClaudePolicyComputation.java`, the version facts beside it in `CLAUDE/policy/`, `CLAUDE/runner/ClaudeConnectionSettings.java`.
+- **Tests first** (`ClaudePolicyReaderTest`): `deniesHomeWhenOutsideReadsAreBlocked`, `keepsWorkingFolderWhenOutsideReadsAreBlocked`, `deniesHiddenCredentialsOfRequester`, `keepsPublicSshFiles`, `honorsUserPresetNone`, `ignoresProjectPresetNone`. Also `CodexRunnerTest.deniesHiddenCredentialsOfClaudeRequester`.
+- **Live check on Claude:** put a dummy file in a listed location of a test home. The requester cannot read it before the change or after it. The requested session can read it before the change and cannot after it. If it cannot before the change, record that and keep only the tests that failed.
+- **Gate:** the common checks and the live check.
+- **Needs:** WI-510, for the narrower-entry rule.
+- **Status:** not started.
+
+### WI-515 — A resume cannot add denials (resume refuses new denials)
+
+- **Problem:** a resume keeps old copies and searches them for particular things (`NestedSessionManager.java:1356-1498`). It misses renamed copies (1339-1341), the home and temporary folders, and the conversation.
+- **Outcome:** the start records every denied path, including login paths that do not exist yet, in the session's control folder, which its commands cannot write. A resume reads that record and its own denials. It goes ahead only if each of its denials equals, or lies inside, a recorded one. Otherwise CAT refuses before changing anything and names the path. Denials of CAT's own session folders are recorded as folders, so a newer session does not count as a new denial.
+- **Paths:** `COMMON/NestedSessionManager.java`, `CLAUDE/runner/ClaudeRunner.java` (577-579), `CODEX/runner/CodexRunner.java` (520-523).
+- **Tests first** (`NestedSessionManagerTest` unless named): `refusesResumeWithNewDenialAfterRename`, `refusesResumeWithNewDenialOutsideProject`, `resumesWithSameDenials`, `resumesAfterAnotherSessionStarted`, `resumesWhenRecordedLoginAppeared`, `refusesResumeWithoutRecord`. One interrupted-and-resumed run per runner (`ClaudeRunnerTest`, `CodexRunnerTest`).
+- **Removal step:** delete the old searches only after every existing resume-refusal test passes against the record.
+- **Gate:** the common checks.
+- **Needs:** WI-510, WI-517 and the answer to Q3.
+- **Status:** not started.
+
+### WI-516 — Pattern denials cover files created later
+
+- **Problem:** CAT turns patterns into the paths that exist at launch (`CODEX/policy/GlobDenials.java:67-104`, `CLAUDE/policy/ClaudePaths.java:324-395`). "Everything except these" denials do the same (`NestedSessionManager.java:2710-2796`). A matching file created during the session is readable.
+- **Probe first:**
+  - Can the started session's own configuration carry the pattern? Claude Code documents wildcards in `denyRead`. On Linux a wildcard needs a literal top-level folder first.
+  - Does each harness apply it to a file created between two commands?
+- **Outcome:** where the probe shows that it works, CAT passes the pattern itself. Elsewhere it denies the folder that the pattern starts in and re-allows the other entries that exist, as `CLAUDE/runner/ReadDenialGlobs.java:63-80` does. New entries there are then unreadable. Copies keep using the pattern directly.
+- **Paths:** the files above, `CODEX/policy/CodexPermissions.java` (514-533), `CODEX/policy/CodexRollout.java` (648), `CLAUDE/policy/ClaudePolicyComputation.java`.
+- **Tests first:** `GlobDenialsTest.coversMatchCreatedLater`, `GlobDenialsTest.coversMatchBehindLinkedFolder`, `ClaudePolicyReaderTest.patternCoversFileCreatedLater`, `NestedSessionManagerTest.deniesEntryCreatedLater`.
+- **Gate:** the common checks, a live Claude check that creates a matching file mid-session, and hosted Windows and macOS.
+- **Limit to document:** Codex on Windows without elevation cannot deny reads (`CodexRunner.java:582-597`).
+- **Needs:** WI-510 and the probe.
+- **Status:** not started.
+
+### WI-517 — A login file that appears during a session stays unreadable
+
+- **Problem:** login and configuration files missing at launch are not denied (`ClaudeRunner.java:1501-1504, 1558-1562`; `CodexRunner.java:513-514`; `BubblewrapReadView.java:89-94`). For example, signing in to Codex while a Claude session runs exposes `~/.codex/auth.json`. The Javadoc at `CodexRunner.java:2083-2087` claims more than the code does.
+- **Probe first:** whether denying an existing harness folder and re-allowing its other entries avoids the empty file that Claude's sandbox creates at a missing denied path, and what happens when the folder itself is missing. Run it on a test home, never on the user's.
+- **Outcome:** the harness folders are denied, and their existing entries other than login and configuration files are re-allowed, so installed plugins keep working. Claude's file tools also get a deny rule for each missing path. CAT creates nothing in the user's home. A plugin installed during the session is readable only from the next launch.
+- **Paths:** `CLAUDE/runner/ClaudeRunner.java`, `CODEX/runner/CodexRunner.java`, `COMMON/SessionCommandLimits.java`, `COMMON/policy/BubblewrapReadView.java`.
+- **Tests first:** `ClaudeRunnerTest` and `CodexRunnerTest`, `deniesLoginFileCreatedAfterStart` and `keepsPluginFolderReadable`; `ClaudeRunnerTest.createsNothingInUserHome`.
+- **Gate:** the common checks, a live Claude check that creates a dummy login file mid-session, and hosted Windows and macOS.
+- **Needs:** WI-510 and the probe. If Q2 is answered A, rewrite the outcome before starting.
+- **Status:** not started.
+
+### WI-518 — Every file a key helper reads is known (every sandboxed session)
+
+- **Problem:** see Q4.
+- **Outcome:** every sandboxed launch runs the strict helper check. A helper outside the approved forms is refused unless the user declares the files that it reads. Declared files are denied to the session and treated as login files by WI-510 and WI-513.
+- **Paths:** `CLAUDE/runner/ClaudeAuthentication.java` (1175-1200, 1543-1576, 1749-1771) and the option or setting for the declaration, which needs its own design row.
+- **Tests first** (`ClaudeAuthenticationTest`): `refusesScriptHelperOfDirectLaunch`, `acceptsHelperWithDeclaredFiles`, `deniesDeclaredHelperFiles`.
+- **Gate:** the common checks and one live launch with an approved helper.
+- **Needs:** WI-510 and the answer to Q4.
+- **Status:** not started.
+
+### WI-519 — Only known settings reach a sandboxed session (unknown settings refused)
+
+- **Problem:** see Q5. The list of compared `.claude` entries (`CLAUDE/runner/RequesterProjectFiles.java:63-95`) has the same weakness.
+- **Outcome:** one checked list names the allowed settings keys and `.claude` entries. Anything else is refused, naming the key, its file and how to allow it. The five credential commands that D383 refuses stay refused.
+- **Paths:** `CLAUDE/runner/ClaudeConnectionSettings.java`, `CLAUDE/runner/RequesterProjectFiles.java`.
+- **Tests first:** `ClaudeConnectionSettingsTest.refusesUnknownSettingsKey`, `acceptsEveryKnownHarmlessKey`, `acceptsKeyThatUserAllows`, `ClaudeConnectionSettingsTest.projectCannotExtendAllowedKeys`, `RequesterProjectFilesTest.refusesUnknownClaudeEntry`.
+- **Gate:** the common checks. Also list which keys of the current settings reference the new list refuses, for the user to see before the merge.
+- **Needs:** the answer to Q5.
+- **Status:** not started.
+
+**Common gate for WI-520 to WI-528** (insert once, ahead of the items):
+
+> - Each new test fails for the stated reason before the change and passes after it.
+> - `client/mvnw -q -f client/pom.xml -pl common/cli,claude/cli,codex/cli -am verify` passes, plus each other module that the item names. Then gate 1 of §9 passes.
+> - A security review and a requirements review approve.
+> - The main session runs the hosted Build and confirms in its report that the new tests ran, and were not skipped, on Windows and macOS.
+> - Every brief states: begin with a failing test, describe the outcome in the commit message; no push or workflow dispatch; no planning identifiers in code, comments, tests or commit messages; work only in your own clone and the brief's temporary folder; do not wait for a usage window; hand back a commit and the test-runtime report.
+
+### WI-520 — One reader decides which key and token commands are accepted (D404)
+
+- **Outcome:** common code returns either the accepted form, with its program, arguments and named files, or a refusal that shows how to fix the command. It lists only what is allowed.
+- **Problem:** `ApprovedKeyHelperPrograms` lists refused `op` options (74-75), lets `cat` and user-added programs take any arguments (`default -> true`, 334), and accepts any script named by its path with any arguments (209-211).
+- **Files:**
+  - `client/common/cli/src/main/java/com/holdmyspot/cat/common/runner/policy/`: a new class for the forms; replace the content of `ApprovedKeyHelperPrograms.java`; keep `SimpleCommand.java`'s plain-word reading and `UnsandboxedCommandCheck.java`'s file checks
+  - `client/common/installer/src/main/java/com/holdmyspot/cat/common/installer/engine/ReadOnlyHomeFiles.java`: uses `additionsFile`
+- **Step 1:** check the option lists of forms 2 to 4 against each program's own help. Report a difference to the parent before coding; do not widen a form.
+- **Tests first,** in `client/common/cli/src/test/java/com/holdmyspot/cat/common/runner/policy/test/ApprovedKeyHelperProgramsTest.java`:
+
+| Behavior | Test | Today |
+|---|---|---|
+| `cat` takes exactly one full path | `catTakesOneFullPath` | Accepts options and several files |
+| An unlisted option is refused for `op`, `security` and `secret-tool` | `refusesUnlistedOption` | Accepts `op read --config …` |
+| An unregistered script is refused, and the refusal shows the entry to add | `refusesUnregisteredScript` | Accepts any `#!` file by path |
+| A registered command passes only with its exact arguments | `acceptsOnlyRegisteredArguments` | Version 2 is not read |
+| A bare name passes when `PATH` leads to the registered file | `acceptsRegisteredProgramByName` | Not supported |
+| A version 1 file is refused, and the refusal shows the version 2 entry | `refusesNameOnlyRegistration` | Version 1 is accepted |
+| A file that the requesting or the new session can change is not trusted | `refusesChangeableRegistration` | Only the requester is considered |
+| On Windows a path without a drive is refused | `refusesWindowsPathWithoutDrive` | Not decided here |
+
+- **Gate:** common gate, plus the `common/installer` module build.
+- **Tier and dependencies:** executor-high, one owner. Needs approval of the command forms.
+- **Status:** not started.
+
+### WI-521 — Claude Code launches accept only the fixed forms (D404)
+
+- **Outcome:** a launch with a sandboxed requester or a sandboxed new session starts only if each credential command has an accepted form. The command runs where no session can change what it reads.
+- **Problem:** `withTrustedHelper` checks the form only for a sandboxed requester (`ClaudeAuthentication.java:1181-1194`). `withUnchangeableHelper` "accepts a helper of any form" (1284). The command runs as `sh -c '<text>'` in the session's project (979-985). A relative name of a missing file passes, so a session can create that file later (`docs/security-model.md:662-667`).
+- **Files:** `client/claude/cli/src/main/java/com/holdmyspot/cat/claude/runner/ClaudeAuthentication.java` and, if its calls change, `ClaudeRunnerCli.java` (655-666); `docs/security-model.md` (495-507, 538-677); `docs/installation.md` (key command passages).
+- **Tests first,** in `client/claude/cli/src/test/java/com/holdmyspot/cat/claude/runner/test/`:
+
+| Behavior | Test | Today |
+|---|---|---|
+| An unsandboxed requester with a sandboxed new session: a pipe is refused | `ClaudeKeyHelperChildCheckTest.refusesShellSyntaxForSandboxedSession` | Accepted |
+| A relative key file is refused, whether or not it exists | `ClaudeKeyHelperCheckTest.refusesRelativeKeyFile` | A missing one passes |
+| All six credential commands of a harness home follow the forms | `ClaudeHarnessHomeLaunchTest.refusesUnregisteredCredentialCommand` | Accepted when only the new session is sandboxed |
+| A registered command started from a project that holds a file of the same relative name reads the one beside the program | `ClaudeAuthenticationTest.runsRegisteredCommandInProgramFolder` (runs the written helper with a marker program) | Reads the project's file |
+| With no sandboxed session, a pipe still works | `ClaudeAuthenticationTest.keepsAnyFormWithoutSandbox` | Passes today; guards against overreach |
+
+- **Keep:** the owner-only check (D382), read denials, and refusals of Windows shares and device names (D393 to D395).
+- **Gate:** common gate.
+- **Tier and dependencies:** executor-high, one owner. Needs WI-520.
+- **Status:** not started.
+
+### WI-522 — Codex launches accept only the fixed forms, and the old shell readers go (D404)
+
+- **Outcome:** token and `credential_export` commands follow the same forms. No code is left that guesses what shell text will run.
+- **Problem:** `SourceCommandCheck.java` checks the form only when its caller asks (351-367), reads shell code word by word (460-509), and on Windows passes a program such as `/tmp/print-key` unchecked (648-652, 673-683).
+- **Files:**
+  - `client/codex/cli/src/main/java/com/holdmyspot/cat/codex/runner/SourceCommandCheck.java`, `CodexAuthentication.java`
+  - `client/common/cli/src/main/java/com/holdmyspot/cat/common/runner/login/CodexLoginService.java` (873-876: the command's folder)
+  - in `…/common/runner/policy/`, delete what nothing uses any more of `ShellCommand.java`, `CodeRunningPrograms.java`, and the pattern and argument checks of `UnsandboxedCommandCheck.java`, with their tests
+  - `docs/security-model.md` (719-767)
+- **Tests first:**
+
+| Behavior | Test | Today |
+|---|---|---|
+| On Windows a program without a drive is refused | `CodexTokenCommandCheckTest.refusesProgramWithoutDrive` | Passes unchecked |
+| An unsandboxed requester with a sandboxed new session: `sh -c` is refused | `CodexTokenCommandCheckTest.refusesShellCodeForSandboxedSession` | Accepted |
+| `credential_export` follows the same forms | `CodexAuthenticationTest.refusesUnregisteredCredentialExport` | Accepted when only the new session is sandboxed |
+| A registered command ignores the source's `cwd` and runs in the program's folder | `CodexLoginServiceTest.runsRegisteredCommandInProgramFolder` | Runs in `cwd` or the home |
+
+- **Keep:** the refusal of characters that `cmd.exe` reads again (`TokenCommandLine.java:37-38, 68, 109-111`).
+- **Exit also requires:** each test of a deleted reader is listed with the new test that covers its outcome, or the reason that its input can no longer occur.
+- **Gate:** common gate.
+- **Tier and dependencies:** executor-high, one owner. Needs WI-521, because both use the classes that this item deletes. Recheck WI-465's open Windows step afterwards: share, device and owner-only evidence is still needed, `/c/…` evidence is not.
+- **Status:** not started.
+
+### WI-523 — Claude settings pass by a list of known safe settings
+
+- **Outcome:** each setting of a project, managed or harness-home settings file is known to be harmless, is checked against the session's policy, or is handled as the settings decision says.
+- **Problem:** `findWidening` refuses known bad settings only (`ClaudeConnectionSettings.java:1353-1390, 1499-1573`). It passes `hooks`, `statusLine`, `mcpServers`, `enabledPlugins`, `permissions.defaultMode`, `env` entries such as `LD_PRELOAD` and `NODE_OPTIONS`, and any future setting.
+- **Files:** `client/claude/cli/src/main/java/com/holdmyspot/cat/claude/runner/ClaudeConnectionSettings.java`; `ClaudeRunner.java` (1245-1259); `docs/security-model.md`.
+- **Step 1:** write one table in code: each setting, and either "harmless" or its check. Build it from the published settings of the Claude Code release that CAT supports, and name that release beside it. Extend the existing safe lists (`PERMISSION_RESTRICTIONS`, 116; `INHERITED_VARIABLES`, 160-166) instead of adding second ones.
+- **Tests first,** in `ClaudeConnectionSettingsTest`:
+
+| Behavior | Test | Today |
+|---|---|---|
+| An unknown setting in a project file is refused by name | `refusesUnknownProjectSetting` | Passes |
+| An unknown setting below `sandbox` or `permissions` is refused in every file | `refusesUnknownSandboxSetting` | Passes |
+| An `env` entry outside the allowed names is refused in a project file | `refusesUnlistedProjectVariable` | `LD_PRELOAD` passes |
+| A managed or harness-home file that a requesting session can write is refused | `refusesChangeableManagedSettings` | Managed file: not checked here |
+| Every harmless setting still passes | `acceptsKnownHarmlessSettings` | Passes; guards against overreach |
+
+- **Gate:** common gate. If the user chooses another settings answer, change the first two rows before the item starts.
+- **Tier and dependencies:** executor-high. Needs the decision on unknown settings.
+- **Status:** not started.
+
+### WI-524 — A requested Claude session runs no command that its project names
+
+- **Outcome:** when the requester is sandboxed or its policy is not known, no hook, MCP server, status line or other command that a project file names runs outside the sandbox. The receipt lists what was left out.
+- **Files:** `client/claude/cli/src/main/java/com/holdmyspot/cat/claude/runner/RequesterProjectFiles.java`, `ClaudeRunner.java` (627-633, 1972-2019), `ClaudeConnectionSettings.java`; design.md 6483-6516; `docs/security-model.md`.
+- **Step 1, probe:** with the supported Claude Code release, start sessions in a project whose commands each write their own marker file. Cover:
+  - hooks in settings, and in skill and agent frontmatter
+  - `.mcp.json`, and MCP servers in agent frontmatter
+  - `statusLine`, and plugins that project settings enable
+
+  Try `--strict-mcp-config`, and `--setting-sources user` with the project's harmless settings copied into the session's own. Record which markers appear, whether `CLAUDE.md`, skills and agents still load, and whether CAT's own hooks still run. State the session count, models and effort before starting.
+- **Decision rule:** if every marker stays absent and project instructions still load, use that launch. For each command that cannot be switched off, refuse the session and name the file and the command. Do not use `disableAllHooks` unless the probe shows that CAT's hooks survive it.
+- **Tests first:**
+
+| Behavior | Test | Today |
+|---|---|---|
+| A project hook whose script only the requested copy changed does not run | `ClaudeRunnerTest.requestedSessionRunsNoProjectHook` | The launch enables it |
+| An `.mcp.json` server is not started | `ClaudeRunnerTest.requestedSessionStartsNoProjectServer` | The launch enables it |
+| The receipt names each command left out | `ClaudeRunnerTest.receiptListsCommandsLeftOut` | No such record |
+| An unsandboxed requester keeps its project's commands | `ClaudeRunnerTest.unsandboxedRequesterKeepsProjectHooks` | Passes; guards against overreach |
+
+- **Exit also requires:** the probe repeated on the finished build shows no marker.
+- **Codex:** it marks a requested project as untrusted (`CodexConnectionConfiguration.java:962-980`). No live session has confirmed that this mark wins, so one live Codex session with a marker hook and a marker MCP server is part of this item.
+- **Gate:** common gate.
+- **Tier and dependencies:** executor-high. Needs the decision on project commands, and WI-523.
+- **Status:** not started.
+
+### WI-525 — CAT's Git runs only the subcommands that CAT needs
+
+- **Outcome:** every Git command that CAT starts on a repository that it did not create is on a list. For each, the code names the programs that it could start and how they are switched off. Any other subcommand fails before Git starts.
+- **Problem:** `RepositoryPrograms.block` lists what to switch off and lets an unknown subcommand run (96-163). Nothing covers `diff.external`, signing programs, merge drivers or editors. **No command that CAT runs today reaches these,** so this repairs the check and closes no live route. `CodexCuratedPluginCache.java:113-115, 144-160` starts Git without this class.
+- **Files:** `client/common/cli/src/main/java/com/holdmyspot/cat/common/git/RepositoryPrograms.java`, `Git.java`; `client/codex/cli/src/main/java/com/holdmyspot/cat/codex/runner/CodexCuratedPluginCache.java`; `client/config/checkstyle.xml`.
+- **Subcommands found in use:** `config`, `version`, `rev-parse`, `check-ignore`, `ls-files`, `status`, `show`, `diff`, `add`, `read-tree`, `worktree`, `reset`, `init`, `commit`, `write-tree`, `update-index`, `hash-object`, `commit-tree`, `update-ref`, `clone`, `checkout`. Recheck the list before coding.
+- **Tests first:**
+
+| Behavior | Test | Today |
+|---|---|---|
+| A subcommand not on the list is refused and Git does not start | `GitTest.refusesUnlistedSubcommand` | Runs |
+| A `diff` with a repository-configured `diff.external` marker does not run it | `GitTest.diffRunsNoExternalProgram` | Runs unless the caller passes `--no-ext-diff` |
+| A `commit` with a configured signing marker does not run it | `GitTest.commitRunsNoSigningProgram` | Runs unless the caller switches signing off |
+| The plugin cache's clone runs no program that the source repository's configuration names | `CodexCuratedPluginCacheTest.cloneRunsNoRepositoryProgram` | Unknown; if it passes at once, keep it and say so |
+
+- **Build check:** a Checkstyle rule forbids reading the Git program's name outside `common/git`, in the style of `workingDirectoryAsProject` (`checkstyle.xml:15-19, 38-43`). Evidence: a temporary violation fails the build, and removing it passes.
+- **Open point:** a filter or hook that another process adds between CAT's listing and the run is not covered (Javadoc 29-49). First test whether a sandboxed session can change the configuration of any repository that CAT's Git reads. If it can, run that command on a Git folder that CAT owns. If it cannot, record why in the Javadoc.
+- **Gate:** common gate.
+- **Tier and dependencies:** executor-high. Needs nothing. Do not run beside WI-458, which changes the same classes.
+- **Status:** not started.
+
+### WI-526 — One class starts every program, and the build checks it
+
+- **Outcome:** one class creates every process in shipped code. Its caller must choose which environment the program gets: a fixed list (Git, key commands), the host's without code-loading variables (CAT runners), or the session's own (a command that the session names, inside its sandbox).
+- **Problem:** about 30 places create a `ProcessBuilder` themselves, and the environment check is a list of bad names that each must remember to apply (`CodeLoadingVariables.java:25-30, 46-74`; `ExecutableFiles.java:104-114`).
+- **Files:** `client/common/cli/src/main/java/com/holdmyspot/cat/common/CodeLoadingVariables.java`, `ExecutableFiles.java`; every file that `new ProcessBuilder(` finds below `client/*/*/src/main/java`; `client/config/checkstyle.xml`; the launcher template `client/common/distribution/src/main/resources/com/holdmyspot/cat/distribution/bundle/launcher.sh.template` if the names change.
+- **Tests first:**
+
+| Behavior | Test | Today |
+|---|---|---|
+| Git receives only listed variables | `GitTest.gitReceivesOnlyListedVariables` (`GIT_SSH_COMMAND` and `NODE_OPTIONS` set) | Receives both |
+| A Codex token command receives only listed variables | `CodexLoginServiceTest.commandReceivesOnlyListedVariables` | Receives all others |
+| Git still gets the user's identity, home, proxy and configuration location | `GitTest.keepsIdentityAndProxyVariables` | Passes; guards against overreach |
+| A CAT runner still receives the variable that a provider's `env_key` names | `RequestedRunnerTest.keepsProviderVariable` | Passes; guards against overreach |
+
+- **Build check:** a Checkstyle rule forbids `new ProcessBuilder(` and `Runtime…exec` in `src/main` outside that class. Build-only files such as `ReleaseBuild.java` are listed with a reason. Evidence as in WI-525.
+- **Also correct:** the Javadoc of `RequestedRunner.ProgramCheck.UNCHECKED` (`RequestedRunner.java:216-219`) says that CAT does not check the program. The Claude runner does.
+- **Gate:** common gate, plus the `common/installer` and `common/distribution` module builds.
+- **Tier and dependencies:** executor-high, one owner. Needs WI-522 and WI-525, which change the same start points. Without the environment decision, do only the single class and the build rule; the first two tests wait.
+- **Status:** not started.
+
+### WI-527 — A session's results carry no Git settings that the session wrote
+
+- **Outcome:** running Git in a session's results runs no program that the session chose.
+- **Problem:** the results copy leaves out only `.git/config`, `.git/hooks` and five settings files at the project's top (`ProtectedProjectFiles.java:18-26`; `ResultsCopy.java:546-557`). A Codex session may write everything else in `.git` (`CodexConnectionConfiguration.java:1326-1342`). Two routes remain, both **from reading, not run**:
+  1. `.git/commondir` makes Git read its configuration and hooks from a folder that the session chose.
+  2. A nested repository or `.git/modules/<name>` with its own configuration, entered as a submodule, is read by `git status` at the top. CAT's own code guards against this for its own Git runs (`RepositoryPrograms.java:38-42`).
+- **Files:**
+  - `client/common/cli/src/main/java/com/holdmyspot/cat/common/runner/ResultsCopy.java`, `ProtectedProjectFiles.java`; reuse the Git folder search of `NestedGitData.java`
+  - the Claude and Codex runner modules, which supply their own protected file lists, because common code must name no harness. Compare with the fuller Claude list in `client/claude/installer/src/main/java/com/holdmyspot/cat/claude/installer/ClaudeReleaseFacts.java:62-72`
+  - `docs/security-model.md`
+- **Design:** in each Git folder of the results, copy only known data: `HEAD`, `index`, `objects`, `refs`, `logs`, `packed-refs`, `shallow`, and a worktree entry that points back into the same Git folder. Any other entry is copied only if it equals what the session started with. The results name what was left out.
+- **Tests first,** in `ResultsCopyTest`. Each runs real Git in the results with a marker program:
+
+| Behavior | Test | Today |
+|---|---|---|
+| `commondir` is left out and the marker does not run | `leavesOutCommonFolderPointer` | Copied |
+| A nested repository's new configuration is left out | `leavesOutNestedGitConfiguration` | Copied |
+| A `.git` file that leads to a folder with its own configuration is left out | `leavesOutRedirectedGitFolder` | Copied |
+| A nested repository's unchanged configuration stays | `keepsUnchangedNestedConfiguration` | Passes; guards against overreach |
+| Commits, branches and worktrees made by the session still work in the results | `keepsCommitsAndWorktrees` | Passes; guards against overreach |
+| Both the copying and the moving route leave the same files out | `moveLeavesOutSameFiles` | Both copy them |
+
+- **If a marker does not run even today:** report it, and keep the list anyway, because it replaces a list of bad cases.
+- **Gate:** common gate.
+- **Tier and dependencies:** executor-high. Needs nothing. Coordinate `NestedGitData` edits with WI-490.
+- **Status:** not started.
+
+### WI-528 — Codex configuration layers that a session could change are refused
+
+- **Outcome:** a system or managed Codex layer is used only if no requesting session's commands can change it. Its settings pass by a list, as in WI-523.
+- **Problem:** `requireNarrowingLayer` refuses a few settings and passes every other top-level one, such as `mcp_servers`, `hooks` and `notify` (`CodexConnectionConfiguration.java:246-305`). It does not ask who can write the file. Such files normally belong to an administrator, so the risk is low.
+- **Files:** that class; `docs/security-model.md`.
+- **Tests first,** in `CodexConnectionConfigurationTest`:
+
+| Behavior | Test | Today |
+|---|---|---|
+| A layer that a requesting session can write is refused | `refusesChangeableLayer` | Not checked in this method |
+| An unknown managed setting is recorded in the receipt | `notesUnknownManagedSetting` | Passes silently |
+| Known harmless settings pass | `acceptsKnownLayerSettings` | Passes; guards against overreach |
+
+- **Gate:** common gate.
+- **Tier and dependencies:** executor-high. The first test needs nothing; the second needs the decision on unknown settings.
+- **Status:** not started.
+
+### WI-529 — The closed routes stay closed in real sessions
+
+- **Outcome:** real Claude Code and Codex sessions show that each repaired route no longer runs a marker program, and that one accepted setup of each kind still works.
+- **Checks:**
+  1. A sandboxed session requests a session whose project copy holds a changed hook script.
+  2. An unregistered and a registered key command, for each harness.
+  3. Git run in results that hold a planted `commondir`.
+- **Files:** none, unless a check fails. A failure reopens the item that owns the route.
+- **Gate:** each check records the marker's absence, the refusal text or the receipt entry, and the harness release. Run on Linux. State for Windows and macOS which checks ran and which did not. State the session count, models and effort before starting.
+- **Tier and dependencies:** the main session. Needs WI-520 to WI-528.
+- **Status:** not started.
+
 ## 6. Dependency order
 
 A work item starts once every work item it needs is integrated. A premise gate listed in [§4](#4-premise-gates-wi-0)
@@ -14032,6 +14451,26 @@ blocks only the part of a work item that it names.
 | WI-504 | WI-500. |
 | WI-505 | WI-501, for its link test only. |
 | WI-506 | WI-500, WI-502, WI-503, WI-504. Sorting the files can start now. |
+| WI-510 | The WI-490 fix for resumed sessions, merged. |
+| WI-511 | WI-510. |
+| WI-512 | WI-511. |
+| WI-513 | WI-512. |
+| WI-514 | WI-510. |
+| WI-515 | WI-510 and WI-517. |
+| WI-516 | WI-510 and its probe. |
+| WI-517 | WI-510 and its probe. Not beside WI-511 or WI-516. |
+| WI-518 | WI-510. |
+| WI-519 | Nothing. Coordinate its list with WI-523. |
+| WI-520 | The user's approval of the command forms. |
+| WI-521 | WI-520. |
+| WI-522 | WI-521. Recheck WI-465's open Windows step afterwards. |
+| WI-523 | Nothing. Coordinate its list with WI-519. |
+| WI-524 | WI-523 and its own probe. |
+| WI-525 | Nothing. Not beside WI-458. |
+| WI-526 | WI-522 and WI-525. |
+| WI-527 | Nothing. Coordinate with WI-490. |
+| WI-528 | Nothing. |
+| WI-529 | WI-520 to WI-528. |
 
 Do WI-0 and WI-1 first when capacity is limited: they carry the highest risk of changing other work.
 
