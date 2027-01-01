@@ -24,8 +24,9 @@ import java.util.function.BooleanSupplier;
  * Git work tree whose ignore sources do not already ignore the CAT session directories. It never stages or commits the
  * change: the user commits it. Outside a Git work tree it writes nothing.
  * <p>
- * CAT never writes into {@code .gitignore}: it moves a new file, which holds the old content and CAT's lines and has
- * the old file's permissions, over it. A reader in any process sees the previous or the new content, never part of it.
+ * CAT never writes into {@code .gitignore}: it moves a new file over it. The new file holds the old content and CAT's
+ * lines, and has the old file's permissions less those that the process's umask takes away. A reader in any process
+ * sees the previous or the new content, never part of it.
  * A change that another program makes to the file while CAT replaces it is lost. Additions that several processes make
  * at once leave one entry, and each of those processes can tell its user that it added the entry.
  * <p>
