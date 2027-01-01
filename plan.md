@@ -13677,7 +13677,7 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 	- Live check on Linux with Claude Code: a sandboxed command replaces `subagents` with a link to a folder that it may not write, then a subagent starts. Run it on the current release first. If nothing appears in that folder there, record which sandbox rule stopped it.
 	- `security-*` and `requirements-*` reviews approve.
 - **Tier and dependencies:** `executor-xhigh`, one owner. Needs nothing: a linked `.cat` or `.cat/sessions` is refused under the "Security Gaps" decision.
-- **Status:** not started.
+- **Status:** merged into `v1.0` (`80f29eaf63` to `11f20383b5`, design text `263dfe8efc`) after security and requirements reviews; the full local build and Linux Bats passed, and the hook modules passed on Windows on a debug branch (run 53151101695). Open: the live check on Linux; whether macOS returns a `SecureDirectoryStream` (macOS platforms are disabled); five new tests are skipped on Windows. Do not release its security-model sentence or release note before WI-502.
 
 ### WI-501 — One definition of "link", which recognizes Windows junctions
 
@@ -13727,7 +13727,7 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Accepted limit to record:** `git worktree add` opens its path by name, so a swap between CAT's check and Git's use remains possible.
 - **Gate:** as WI-500, without the live check.
 - **Tier and dependencies:** `executor-xhigh`. Needs WI-500. Release it with WI-500 or next.
-- **Status:** not started.
+- **Status:** in progress (started 2027-01-01).
 
 ### WI-503 — The request server uses only the session's real folder
 
@@ -14111,7 +14111,7 @@ items below cite.
 - **Open point:** a filter or hook that another process adds between CAT's listing and the run is not covered (Javadoc 29-49). First test whether a sandboxed session can change the configuration of any repository that CAT's Git reads. If it can, run that command on a Git folder that CAT owns. If it cannot, record why in the Javadoc.
 - **Gate:** common gate.
 - **Tier and dependencies:** executor-high. Needs nothing. Do not run beside WI-458, which changes the same classes.
-- **Status:** not started.
+- **Status:** in progress (started 2027-01-01).
 
 ### WI-526 — One class starts every program, and the build checks it
 
