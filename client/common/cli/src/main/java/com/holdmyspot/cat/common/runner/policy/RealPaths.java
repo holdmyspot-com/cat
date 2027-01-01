@@ -20,7 +20,8 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 /**
  * Resolves the paths of a sandbox policy to the files that the operating system would reach through them, so that two
  * paths that name the same file through a symbolic link or a {@code ..} name compare equal, finds the folders whose
- * writers can change where such a link leads, and tells whether an entry is a link.
+ * writers can change where such a link leads, and tells whether a link leads a path elsewhere and whether an entry is
+ * a link.
  */
 public final class RealPaths
 {
@@ -63,9 +64,7 @@ public final class RealPaths
 		boolean retried = false;
 		while (true)
 		{
-			existing = path;
-			while (existing.getParent() != null && Files.notExists(existing, LinkOption.NOFOLLOW_LINKS))
-				existing = existing.getParent();
+			existing = findExisting(path);
 			boolean danglingLink = Files.isSymbolicLink(existing) && Files.notExists(existing);
 			if (danglingLink)
 			{
@@ -87,9 +86,72 @@ public final class RealPaths
 				retried = true;
 			}
 		}
-		if (existing.getNameCount() == path.getNameCount())
-			return base;
-		return base.resolve(path.subpath(existing.getNameCount(), path.getNameCount())).normalize();
+		return appendNamesBelow(base, existing, path);
+	}
+
+	/**
+	 * Indicates whether a path resolves to another path than itself, such as because it passes a symbolic link or a
+	 * Windows junction. Names that the file system stores in another spelling, such as a Windows short name or other
+	 * letter case on a case-insensitive file system, do not make the two differ.
+	 *
+	 * @param path an absolute path
+	 * @return {@code true} if {@link #resolve(Path)} returns a path that differs from {@code path} in more than the
+	 *   spelling of its names
+	 * @throws NullPointerException     if {@code path} is null
+	 * @throws IllegalArgumentException if {@code path} is relative
+	 * @throws IOException              if a symbolic link cannot be read, or more than 40 links are followed
+	 */
+	public static boolean resolvesElsewhere(Path path) throws IOException
+	{
+		Path resolved = resolve(path);
+
+		// A path that is equal as written must not be respelled: macOS lists each parent folder to respell a path, which
+		// fails below a folder that may be entered but not listed
+		return !(resolved.equals(path) || spellAsStored(resolved).equals(spellAsStored(path)));
+	}
+
+	/**
+	 * Returns a path with the names of its existing part spelled as the file system stores them. Follows no link; the
+	 * names below the existing part stay as written.
+	 *
+	 * @param path an absolute path
+	 * @return the path so spelled
+	 * @throws IOException if the existing part cannot be read
+	 */
+	private static Path spellAsStored(Path path) throws IOException
+	{
+		Path existing = findExisting(path);
+		return appendNamesBelow(existing.toRealPath(LinkOption.NOFOLLOW_LINKS), existing, path);
+	}
+
+	/**
+	 * Returns the longest leading part of a path that names an entry, which may be a link whose target does not exist.
+	 *
+	 * @param path an absolute path
+	 * @return that part, or the root of {@code path} if no longer part names an entry
+	 */
+	private static Path findExisting(Path path)
+	{
+		Path existing = path;
+		while (existing.getParent() != null && Files.notExists(existing, LinkOption.NOFOLLOW_LINKS))
+			existing = existing.getParent();
+		return existing;
+	}
+
+	/**
+	 * Appends to a folder the names that a path has below one of its leading parts.
+	 *
+	 * @param folder the folder that stands for {@code part}
+	 * @param part   a leading part of {@code path}
+	 * @param path   an absolute path
+	 * @return {@code folder} if {@code part} is the whole of {@code path}, or else the names below {@code part} in
+	 *   {@code folder}, normalized
+	 */
+	private static Path appendNamesBelow(Path folder, Path part, Path path)
+	{
+		if (part.getNameCount() == path.getNameCount())
+			return folder;
+		return folder.resolve(path.subpath(part.getNameCount(), path.getNameCount())).normalize();
 	}
 
 	/**

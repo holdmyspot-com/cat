@@ -4005,10 +4005,10 @@ public final class NestedSessionManager
 
 	/**
 	 * Returns the directory that holds one harness's session folders. If {@code <results>/<harness>} is a symbolic link
-	 * to a directory, {@code <harness>} names a harness and the results folder is its own real path, that is the real
-	 * path of the directory, so that a launch that denies reading does not take a link that was there before it for one
-	 * that moved the session's folder. Otherwise it is {@code <results>/<harness>}, so that such a launch refuses a
-	 * results folder that a link moved.
+	 * to a directory, {@code <harness>} names a harness and the results folder does not resolve elsewhere, as
+	 * {@link RealPaths#resolvesElsewhere(Path)} reports, that is the real path of the directory, so that a launch that
+	 * denies reading does not take a link that was there before it for one that moved the session's folder. Otherwise it
+	 * is {@code <results>/<harness>}, so that such a launch refuses a results folder that a link moved.
 	 *
 	 * @param harness the harness name
 	 * @return the directory
@@ -4019,7 +4019,7 @@ public final class NestedSessionManager
 	{
 		requireNoPlantedLink(harness);
 		Path folder = root.resolve(harness).normalize();
-		if (isLinkedHarnessFolder(folder) && RealPaths.resolve(root).equals(root))
+		if (isLinkedHarnessFolder(folder) && !RealPaths.resolvesElsewhere(root))
 			return folder.toRealPath();
 		return folder;
 	}

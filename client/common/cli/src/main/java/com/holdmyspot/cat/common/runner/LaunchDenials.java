@@ -22,8 +22,8 @@ import java.util.stream.Stream;
  * one of these denials stays open only in the session's own folder and in the folders of
  * {@link CatDenials#folders()}.
  * <p>
- * Whoever chooses one of those folders names it by its real path. In a launch that denies reading a path, {@link #of}
- * refuses a folder that a symbolic link has since moved, so that no link decides which files an exception opens.
+ * Whoever chooses one of those folders names it by a path that passes no link. In a launch that denies reading a path,
+ * {@link #of} refuses a folder that a link has since moved, so that no link decides which files an exception opens.
  * <p>
  * The paths are compared as the files that they reach through symbolic links.
  */
@@ -63,7 +63,8 @@ public final class LaunchDenials
 	 * @return the denials
 	 * @throws NullPointerException    if any argument is null
 	 * @throws SessionRefusedException if the launch or {@code bound} denies reading a path, and {@code sessionFolder} or
-	 *                                 one of the folders of {@code catDenials} resolves to a different path
+	 *                                 one of the folders of {@code catDenials} resolves elsewhere, as
+	 *                                 {@link RealPaths#resolvesElsewhere(Path)} reports
 	 * @throws IOException             if a symbolic link in a path cannot be read
 	 */
 	public static LaunchDenials of(List<Path> deniedReads, CatDenials catDenials, ParentPolicy bound,
@@ -122,25 +123,25 @@ public final class LaunchDenials
 	}
 
 	/**
-	 * Refuses a folder that is an exception from these denials if a symbolic link now leads elsewhere from its path.
+	 * Refuses a folder that is an exception from these denials if a link now leads elsewhere from its path.
 	 * <p>
-	 * The request server, broker or runner that chose the folder passed its real path. A sandboxed requester can replace
-	 * the folder with a link into a denied folder before the session starts, which would open that folder through the
-	 * exception.
+	 * The request server, broker or runner that chose the folder passed a path that passes no link. A sandboxed requester
+	 * can replace the folder with a link into a denied folder before the session starts, which would open that folder
+	 * through the exception.
 	 *
 	 * @param folder the folder as the launch was given it
-	 * @throws SessionRefusedException if the folder resolves to a different path
+	 * @throws SessionRefusedException if the folder resolves elsewhere, as {@link RealPaths#resolvesElsewhere(Path)}
+	 *                                 reports
 	 * @throws IOException             if a symbolic link in the path cannot be read
 	 */
 	private static void requireNotMoved(Path folder) throws IOException
 	{
 		Path given = folder.toAbsolutePath().normalize();
-		Path resolved = RealPaths.resolve(given);
-		if (!resolved.equals(given))
+		if (RealPaths.resolvesElsewhere(given))
 		{
-			throw new SessionRefusedException("A symbolic link moved the folder " + given + " to " + resolved +
-				" after CAT chose it for this session. CAT does not start the session, because the link could let it read " +
-				"what is denied. Remove the link and start the session again.");
+			throw new SessionRefusedException("A symbolic link moved the folder " + given + " to " +
+				RealPaths.resolve(given) + " after CAT chose it for this session. CAT does not start the session, because " +
+				"the link could let it read what is denied. Remove the link and start the session again.");
 		}
 	}
 

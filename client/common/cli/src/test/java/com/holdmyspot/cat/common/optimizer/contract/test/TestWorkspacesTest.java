@@ -1220,14 +1220,17 @@ public final class TestWorkspacesTest
 			Path test = Files.createDirectories(project.resolve(".cat/tests/guidance/case"));
 			Files.writeString(test.resolve(PromptTestFiles.SCENARIO), SCENARIO);
 			Path workspaceLink = Files.createDirectory(test.resolve(PromptTestFiles.WORKSPACE)).resolve("rules.md");
-			Path absoluteTarget = copies.resolve(target);
+			Path absoluteLink;
 			if (workspaceHoldsTarget)
-				Files.createSymbolicLink(workspaceLink, absoluteTarget);
+				absoluteLink = workspaceLink;
 			else
 			{
-				Files.createSymbolicLink(staged.resolve("docs/rules.md"), absoluteTarget);
+				absoluteLink = staged.resolve("docs/rules.md");
 				link(workspaceLink, "../../../../../docs/rules.md");
 			}
+			Files.createSymbolicLink(absoluteLink, copies.resolve(target));
+			// Windows removes ".." names from an absolute target before it stores the link
+			Path storedTarget = Files.readSymbolicLink(absoluteLink);
 
 			try
 			{
@@ -1237,7 +1240,7 @@ public final class TestWorkspacesTest
 			}
 			catch (ScenarioFormatException e)
 			{
-				requireThat(e.getMessage(), "message").contains("target " + absoluteTarget + " is absolute");
+				requireThat(e.getMessage(), "message").contains("target " + storedTarget + " is absolute");
 			}
 		}
 	}

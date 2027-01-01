@@ -8,6 +8,8 @@ import com.holdmyspot.cat.common.runner.LaunchDenials;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
 import com.holdmyspot.cat.common.TemporaryDirectories;
+import com.holdmyspot.cat.common.test.WindowsJunctions;
+import org.testng.SkipException;
 import org.testng.annotations.Test;
 
 import java.io.IOException;
@@ -53,6 +55,83 @@ public final class LaunchDenialsTest
 			LaunchDenials namedPastLink = LaunchDenials.of(List.of(link.resolve("../private")), CatDenials.NONE,
 				ParentPolicy.UNSANDBOXED, session);
 			requireThat(namedPastLink.covers(reached), "coversReached").isTrue();
+		}
+	}
+
+	/**
+	 * Verifies that a launch that denies reading a path refuses a session folder that passes a symbolic link, also when
+	 * the names below the link do not exist yet.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void refusesFolderPastLink() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path base = cleanup.add(Files.createTempDirectory("launch-denials-")).toRealPath();
+			Path denied = Files.createDirectory(base.resolve("private"));
+			Path target = Files.createDirectories(base.resolve("target/session"));
+			Path link = Files.createSymbolicLink(base.resolve("link"), target.getParent());
+
+			for (Path folder : List.of(link, link.resolve("session"), link.resolve("missing/session")))
+			{
+				expectThrows(SessionRefusedException.class, () -> LaunchDenials.of(List.of(denied), CatDenials.NONE,
+					ParentPolicy.UNSANDBOXED, folder));
+			}
+		}
+	}
+
+	/**
+	 * Verifies that a launch that denies reading a path refuses a session folder that passes a Windows junction, also
+	 * when the names below the junction do not exist yet.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void refusesFolderPastJunction() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path base = cleanup.add(Files.createTempDirectory("launch-denials-")).toRealPath();
+			Path denied = Files.createDirectory(base.resolve("private"));
+			Path target = Files.createDirectories(base.resolve("target/session"));
+			Path junction = base.resolve("junction");
+			WindowsJunctions.create(junction, target.getParent());
+
+			for (Path folder : List.of(junction, junction.resolve("session"), junction.resolve("missing/session")))
+			{
+				expectThrows(SessionRefusedException.class, () -> LaunchDenials.of(List.of(denied), CatDenials.NONE,
+					ParentPolicy.UNSANDBOXED, folder));
+			}
+		}
+	}
+
+	/**
+	 * Verifies that a launch that denies reading a path accepts a session folder that is named by its Windows short name,
+	 * also when the names below it do not exist yet.
+	 *
+	 * @throws IOException if the fixture cannot be created
+	 */
+	@Test
+	public void acceptsFolderByShortName() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path base = cleanup.add(Files.createTempDirectory("launch-denials-")).toRealPath();
+			Path denied = Files.createDirectory(base.resolve("private"));
+			Path folder = Files.createDirectory(base.resolve("longfoldername"));
+			// The short name that Windows gives the first such name in a directory, on a volume that makes short names
+			Path shortName = base.resolve("LONGFO~1");
+			if (!Files.isDirectory(shortName))
+				throw new SkipException("The file system gives " + folder + " no short name");
+
+			for (Path session : List.of(shortName, shortName.resolve("missing/session")))
+			{
+				LaunchDenials denials = LaunchDenials.of(List.of(denied), CatDenials.NONE, ParentPolicy.UNSANDBOXED,
+					session);
+				requireThat(denials.covers(denied), "covers").isTrue();
+			}
 		}
 	}
 }

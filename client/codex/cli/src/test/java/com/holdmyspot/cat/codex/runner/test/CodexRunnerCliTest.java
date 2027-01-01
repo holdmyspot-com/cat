@@ -151,8 +151,7 @@ public final class CodexRunnerCliTest
 					project.resolve("artifact").toAbsolutePath().toString(), "--model", "gpt-6-luna", "--effort", "low"},
 					"codex", HarnessTemporaryRoot.from(scope));
 
-				Path sessionTemp = project.toAbsolutePath().normalize().resolve(".cat/sessions").resolve(THREAD_ID).
-					resolve("temp");
+				Path sessionTemp = project.toRealPath().resolve(".cat/sessions").resolve(THREAD_ID).resolve("temp");
 				requireThat(options.resultsFolder().getParent(), "resultsFolderParent").isEqualTo(sessionTemp);
 				requireThat(sessionTemp.resolveSibling("session.json"), "marker").isRegularFile();
 			}

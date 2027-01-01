@@ -1732,7 +1732,7 @@ public final class CodexRunnerTest
 			{
 				requireThat(e.getMessage(), "message").
 					startsWith("On Linux, a Codex session that reads evidence needs bubblewrap (bwrap)").
-					contains(evidence.toString()).contains(root.toAbsolutePath().normalize().toString()).
+					contains(evidence.toRealPath().toString()).contains(root.toRealPath().toString()).
 					contains(bin.toString()).contains("bubblewrap package");
 			}
 			requireThat(Files.readString(configuration), "configuration").isEqualTo(before);
