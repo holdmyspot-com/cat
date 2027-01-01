@@ -21,11 +21,13 @@ import java.nio.file.FileSystem;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermission;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
@@ -381,7 +383,7 @@ public final class SessionIgnoreTest
 
 	/**
 	 * Verifies that adding CAT's lines keeps the bytes that {@code .gitignore} holds, here one that is no UTF-8, and
-	 * the file's permissions.
+	 * the file's permissions, its group's included, less those that the process's umask takes away.
 	 *
 	 * @throws IOException if the fixture cannot be created
 	 */
@@ -395,16 +397,19 @@ public final class SessionIgnoreTest
 			Path gitignore = project.resolve(".gitignore");
 			Files.write(gitignore, new byte[]{'#', (byte) 0xe9, '\n'});
 			boolean posix = project.getFileSystem().supportedFileAttributeViews().contains("posix");
+			Set<PosixFilePermission> requested = PosixFilePermissions.fromString("rw-r-----");
 			if (posix)
-				Files.setPosixFilePermissions(gitignore, PosixFilePermissions.fromString("rw-------"));
+				Files.setPosixFilePermissions(gitignore, requested);
 
 			open(project, GitProjects.NOT_IGNORING);
 
 			requireThat(Files.readString(gitignore, ISO_8859_1), "gitignore").isEqualTo("#\u00e9\n" + LINES);
 			if (posix)
 			{
-				requireThat(PosixFilePermissions.toString(Files.getPosixFilePermissions(gitignore)), "permissions").
-					isEqualTo("rw-------");
+				// A file that is created with the same permissions shows what the umask leaves of them
+				Path probe = Files.createFile(project.resolve("probe"), PosixFilePermissions.asFileAttribute(requested));
+				requireThat(Files.getPosixFilePermissions(gitignore), "permissions").
+					isEqualTo(Files.getPosixFilePermissions(probe));
 			}
 		}
 	}
