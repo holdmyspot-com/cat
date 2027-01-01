@@ -625,7 +625,7 @@ public final class CodexRolloutPolicyTest
 		expectedExceptionsMessageRegExp = ".*lets its commands write .*config\\.toml.*")
 	public void sharedServerRefusesWritableConfig() throws IOException, PolicyRefusal
 	{
-		// Requirement: R-I19
+		// Requirement: R-I42, R-I49
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			CodexParentSession session = new CodexParentSession(cleanup.add(Files.createTempDirectory("codex-policy")));

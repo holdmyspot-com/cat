@@ -325,7 +325,7 @@ public final class CodexServerPolicyTest extends ParentPolicySourceContract
 		expectedExceptionsMessageRegExp = "(?s).*so they could move [^\\n]*config\\.toml.*")
 	public void snapshotDenialKeepsFilesChecked() throws IOException, SessionRefusedException
 	{
-		// Requirement: R-I19
+		// Requirement: R-I42, R-I49
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			Fixture fixture = new Fixture(cleanup.add(Files.createTempDirectory("codex-server-policy")));

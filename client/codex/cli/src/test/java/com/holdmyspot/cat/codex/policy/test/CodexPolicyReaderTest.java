@@ -376,7 +376,7 @@ public final class CodexPolicyReaderTest
 		expectedExceptionsMessageRegExp = ".*lets its commands write .*requirements\\.toml.*")
 	public void selectionRefusesCreatableConfiguration() throws IOException, PolicyRefusal
 	{
-		// Requirement: R-I19
+		// Requirement: R-I42, R-I49
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			CodexParentSession session = new CodexParentSession(cleanup.add(Files.createTempDirectory("codex-policy")));
@@ -399,7 +399,7 @@ public final class CodexPolicyReaderTest
 		expectedExceptionsMessageRegExp = ".*lets its commands write [^,]*ProgramData, so they could move .*")
 	public void selectionRefusesMovableConfiguration() throws IOException, PolicyRefusal
 	{
-		// Requirement: R-I19
+		// Requirement: R-I42, R-I49
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			CodexParentSession session = new CodexParentSession(cleanup.add(Files.createTempDirectory("codex-policy")));
@@ -432,7 +432,7 @@ public final class CodexPolicyReaderTest
 		expectedExceptionsMessageRegExp = ".*lets its commands write [^,]*project, so they could move [^,]*config\\.toml.*")
 	public void selectionRefusesMovableProjectFile() throws IOException, PolicyRefusal
 	{
-		// Requirement: R-I19
+		// Requirement: R-I42, R-I49
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			CodexParentSession session = new CodexParentSession(cleanup.add(Files.createTempDirectory("codex-policy")));
@@ -470,7 +470,7 @@ public final class CodexPolicyReaderTest
 		expectedExceptionsMessageRegExp = ".*lets its commands write .*\\.codex[/\\\\]config\\.toml.*")
 	public void selectionRefusesCreatableProjectFile() throws IOException, PolicyRefusal
 	{
-		// Requirement: R-I19
+		// Requirement: R-I42, R-I49
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			CodexParentSession session = new CodexParentSession(cleanup.add(Files.createTempDirectory("codex-policy")));
@@ -524,7 +524,7 @@ public final class CodexPolicyReaderTest
 		expectedExceptionsMessageRegExp = "(?s).*\\.codex[/\\\\]config\\.toml sets \"windows\\.sandbox\".*")
 	public void selectionRefusesUnreadSelection(String file) throws IOException, PolicyRefusal
 	{
-		// Requirement: R-I19
+		// Requirement: R-I42, R-I49
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			CodexParentSession session = new CodexParentSession(cleanup.add(Files.createTempDirectory("codex-policy")));
@@ -551,7 +551,7 @@ public final class CodexPolicyReaderTest
 		expectedExceptionsMessageRegExp = "(?s).*lets its commands write .*\\.codex[/\\\\]config\\.toml.*")
 	public void selectionRefusesCreatableUnreadFile() throws IOException, PolicyRefusal
 	{
-		// Requirement: R-I19
+		// Requirement: R-I42, R-I49
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			CodexParentSession session = new CodexParentSession(cleanup.add(Files.createTempDirectory("codex-policy")));
@@ -573,7 +573,7 @@ public final class CodexPolicyReaderTest
 	@Test
 	public void selectionAcceptsHarmlessUnreadFiles() throws IOException, PolicyRefusal
 	{
-		// Requirement: R-I19
+		// Requirement: R-I42, R-I49
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			CodexParentSession session = new CodexParentSession(cleanup.add(Files.createTempDirectory("codex-policy")));
@@ -637,7 +637,7 @@ public final class CodexPolicyReaderTest
 	@Test
 	public void selectionAcceptsReadOnlyConfiguration() throws IOException, PolicyRefusal
 	{
-		// Requirement: R-I19
+		// Requirement: R-I42, R-I49
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			CodexParentSession session = new CodexParentSession(cleanup.add(Files.createTempDirectory("codex-policy")));
@@ -673,7 +673,7 @@ public final class CodexPolicyReaderTest
 	@Test
 	public void selectionUncheckedWithoutDenialAtStake() throws IOException, PolicyRefusal
 	{
-		// Requirement: R-I19
+		// Requirement: R-I42, R-I49
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
 			CodexParentSession windows = new CodexParentSession(cleanup.add(Files.createTempDirectory("codex-policy")));
