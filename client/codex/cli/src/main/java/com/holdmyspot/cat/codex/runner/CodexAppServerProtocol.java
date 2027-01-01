@@ -17,6 +17,11 @@ public final class CodexAppServerProtocol
 	 * asks for as the {@code danger-full-access} sandbox.
 	 */
 	public static final String FULL_ACCESS = ":danger-full-access";
+	/**
+	 * The approval policy that CAT sets on every thread that it starts or resumes, under which Codex never asks a person
+	 * to approve a command.
+	 */
+	static final String APPROVAL_POLICY = "never";
 
 	/**
 	 * Frames the mandatory app-server initialization request.
@@ -124,8 +129,8 @@ public final class CodexAppServerProtocol
 				"\",\"runtimeWorkspaceRoots\":[\"" + escape(workingDirectory.toString()) + "\"]";
 		}
 		return "{\"id\":2,\"method\":\"" + method + "\",\"params\":{" + leading + "\"cwd\":\"" +
-			escape(workingDirectory.toString()) + "\"," + permissionParameter + ",\"approvalPolicy\":\"never\"" + trailing +
-			modelParameter + developerInstructionsParameter + "}}\n";
+			escape(workingDirectory.toString()) + "\"," + permissionParameter + ",\"approvalPolicy\":\"" + APPROVAL_POLICY +
+			"\"" + trailing + modelParameter + developerInstructionsParameter + "}}\n";
 	}
 
 	/**

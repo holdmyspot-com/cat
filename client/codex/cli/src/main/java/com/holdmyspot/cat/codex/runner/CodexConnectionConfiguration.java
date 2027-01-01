@@ -14,8 +14,6 @@ import com.holdmyspot.cat.common.runner.policy.ChildNeeds;
 import com.holdmyspot.cat.common.runner.policy.ChildPolicy;
 import com.holdmyspot.cat.common.runner.policy.ExtraPermissions;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
-import com.holdmyspot.cat.common.runner.policy.ParentWrites;
-import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
 import com.holdmyspot.cat.common.runner.policy.RealPaths;
 import com.holdmyspot.cat.common.runner.policy.SessionRefusedException;
 
@@ -53,7 +51,11 @@ import tools.jackson.dataformat.toml.TomlMapper;
  */
 public final class CodexConnectionConfiguration
 {
-	private static final int MAXIMUM_CONFIGURATION_BYTES = 1_048_576;
+	/**
+	 * The largest size in bytes of a Codex configuration file or hooks file that CAT reads, far above the size that a
+	 * person or a tool writes. CAT refuses a larger one.
+	 */
+	static final int MAXIMUM_CONFIGURATION_BYTES = 1_048_576;
 	private static final String STARTUP_UPDATE_CHECK = "check_for_update_on_startup = false";
 	static final String RUNNER_PERMISSION_PROFILE = "cat-runner";
 	/**
@@ -134,11 +136,10 @@ public final class CodexConnectionConfiguration
 	 * The top-level settings that a system or managed layer may set to any value. They choose the model and how it
 	 * answers, its instructions, what Codex records and reports, and how Codex's terminal interface looks, which no
 	 * session of CAT's shows. None lets a command reach more, chooses a file, a server or a destination that Codex
-	 * uses, or names a program that Codex starts. CAT names the approval policy on each thread that it starts, in
-	 * place of a layer's {@code approval_policy}.
+	 * uses, or names a program that Codex starts.
 	 */
 	private static final Set<String> HARMLESS_LAYER_SETTINGS = Set.of("allow_login_shell", "analytics",
-		"approval_policy", "background_terminal_max_timeout", "check_for_update_on_startup", "compact_prompt",
+		"background_terminal_max_timeout", "check_for_update_on_startup", "compact_prompt",
 		"developer_instructions", "disable_paste_burst", "feedback", "file_opener", "forced_chatgpt_workspace_id",
 		"ghost_snapshot", "hide_agent_reasoning", "history", "include_apps_instructions",
 		"include_collaboration_mode_instructions", "include_environment_context", "include_environment_context_time",
@@ -151,7 +152,7 @@ public final class CodexConnectionConfiguration
 	/**
 	 * Every {@code [features]} entry that the configuration schema of Codex {@code rust-v0.180.0} publishes. A system
 	 * or managed layer may set one of them only to a boolean that {@link #SELECTABLE_FEATURES} or
-	 * {@link #REMOVABLE_FEATURES} allows, and {@code network_proxy} only as {@code requireHarmlessFeatures} says. An
+	 * {@link #REMOVABLE_FEATURES} allows, and {@code network_proxy} only as {@code isHarmlessFeature} says. An
 	 * entry that the schema does not publish passes, because CAT knows no effect of it.
 	 */
 	private static final Set<String> PUBLISHED_FEATURES = Set.of("""
@@ -311,13 +312,15 @@ public final class CodexConnectionConfiguration
 	}
 
 	/**
-	 * Refuses a session whose system or managed Codex configuration layer a requesting session's commands can change,
-	 * would give the session more than its policy allows, or sets something that CAT does not know to be harmless.
-	 * Codex merges each layer into the session's own configuration: the system layer under it and the managed layer
-	 * over it.
+	 * Refuses a session for which a machine-wide file that Codex reads would give it more than its policy allows, sets
+	 * something that CAT does not know to be harmless, or can be changed by the commands of a sandboxed session above
+	 * this one. Codex merges the system and managed configuration layers into the session's own configuration, the
+	 * system layer under it and the managed layer over it. It also reads, for every session, the {@code hooks.json} file
+	 * and the {@code rules}, {@code agents} and {@code skills} folders beside the system layer, and the requirements
+	 * file.
 	 * <p>
-	 * A layer is refused, whether or not its file exists, if the commands of a sandboxed session above this one can
-	 * change or create it, as {@link ParentPolicy#requireTrustedWithParents(Path, String)} decides.
+	 * Each of these files and folders is refused, whether or not it exists, if the commands of a sandboxed session above
+	 * this one can change or create it, anything in it or a folder above it.
 	 * <p>
 	 * Either layer is refused if it sets {@code openai_base_url}, {@code forced_login_method}, {@code model_provider}
 	 * or {@code model_providers}, which would replace the credential or the model host that the session takes from its
@@ -330,6 +333,8 @@ public final class CodexConnectionConfiguration
 	 * CAT does not know. The managed layer may not replace a profile's {@code extends}.</li>
 	 * <li>{@code default_permissions} and {@code sandbox_mode}: the managed layer may not name another permission
 	 * profile than the session's, or set {@code danger-full-access}.</li>
+	 * <li>{@code approval_policy}: the managed layer may set only {@code "never"}, because Codex turns its value into a
+	 * requirement that replaces the policy that CAT sets on the session's thread.</li>
 	 * <li>{@code sandbox_workspace_write}: {@code writable_roots} that are absolute paths that the session may write,
 	 * {@code network_access = false}, {@code exclude_slash_tmp} and {@code exclude_tmpdir_env_var}.</li>
 	 * <li>{@code features}: a published feature only as a boolean that turns off a capability, that chooses the model's
@@ -340,15 +345,19 @@ public final class CodexConnectionConfiguration
 	 * <li>{@code windows}: {@code sandbox} and {@code allow_mxc}.</li>
 	 * <li>Settings of the model, its instructions, Codex's records and its terminal interface.</li>
 	 * </ul>
+	 * <p>
+	 * The session is also refused if {@code hooks.json} does not show that it declares no hook, or if {@code rules},
+	 * {@code agents} or {@code skills} holds a rules file, role file or skill that Codex loads. The requirements file is
+	 * refused if it declares hooks; does not allow the approval policy {@code never} or cached web search; names
+	 * permission profiles; has a {@code permissions} entry other than denied reads; turns on a feature that a layer may
+	 * not; or has another entry that Codex reads and CAT does not know to only restrict the session.
 	 *
-	 * @param system the machine-wide folder, which holds the system layer, and on a platform that has one the managed
-	 *               layer, each of which may not exist
+	 * @param system the machine-wide folder; none of the files and folders in it need exist
 	 * @param policy the session's policy
 	 * @throws NullPointerException    if any of the arguments are null
-	 * @throws SessionRefusedException if a requesting session's commands can change a layer, or a layer cannot be
-	 *                                 parsed, would widen the session, or sets a credential setting or one that CAT
-	 *                                 does not know to be harmless
-	 * @throws IOException             if a layer or a symbolic link on the way to it cannot be read
+	 * @throws SessionRefusedException if a file or folder is refused, or CAT cannot tell where the requirements file is
+	 * @throws IOException             if a file, folder or symbolic link cannot be read, or the location of the
+	 *                                 requirements file cannot be read
 	 */
 	public static void requireNarrowingLayers(CodexSystemFolder system, ChildPolicy policy) throws IOException
 	{
@@ -358,14 +367,15 @@ public final class CodexConnectionConfiguration
 		if (unsure.isPresent())
 		{
 			throw new SessionRefusedException("CAT does not start the session: " + unsure.get() + ", so it cannot " +
-				"tell whether the Codex configuration layers that Codex merges into the session's configuration give the " +
-				"session more access than its sandbox policy allows. Set the ProgramData environment variable to the " +
-				"absolute program data folder, such as C:\\ProgramData, then start the session again.");
+				"tell whether the machine-wide files that Codex reads for the session give it more access than its sandbox " +
+				"policy allows. Set the ProgramData environment variable to the absolute program data folder, such as " +
+				"C:\\ProgramData, then start the session again.");
 		}
 		requireNarrowingLayer(system.config(), false, policy);
 		Optional<Path> managed = system.managedConfig();
 		if (managed.isPresent())
 			requireNarrowingLayer(managed.get(), true, policy);
+		CodexMachineFileCheck.requireHarmlessFiles(system, policy);
 	}
 
 	/**
@@ -415,8 +425,7 @@ public final class CodexConnectionConfiguration
 	private static void requireNarrowingLayer(Path layer, boolean managed, ChildPolicy policy) throws IOException
 	{
 		// Ahead of the existence check: a command can create a missing layer before Codex reads it
-		for (ParentWrites writes : policy.parentWrites())
-			requireUnchangeableLayer(layer, writes);
+		CodexMachineFileCheck.requireUnchangeable(layer, policy);
 		if (!Files.isRegularFile(layer))
 			return;
 		String text = BoundedInput.readUtf8(layer, MAXIMUM_CONFIGURATION_BYTES, "Codex configuration layer");
@@ -439,29 +448,6 @@ public final class CodexConnectionConfiguration
 		}
 		for (Entry<String, JsonNode> setting : values.properties())
 			requireNarrowingSetting(layer, managed, setting.getKey(), setting.getValue(), policy);
-	}
-
-	/**
-	 * Refuses a configuration layer that a requesting session's commands can change or create.
-	 *
-	 * @param layer  the layer, which may not exist
-	 * @param writes what the requesting session's commands may write
-	 * @throws SessionRefusedException if the commands can change or create the layer
-	 * @throws IOException             if a symbolic link on the way to the layer cannot be read
-	 */
-	private static void requireUnchangeableLayer(Path layer, ParentWrites writes) throws IOException
-	{
-		try
-		{
-			writes.asParentPolicy().requireTrustedWithParents(layer, "Keep the commands of the session that asks for " +
-				"this one from writing " + layer + " or a folder above it, then start the session again");
-		}
-		catch (PolicyRefusal e)
-		{
-			throw new SessionRefusedException("CAT does not start the session: Codex merges the configuration layer " +
-				layer + " into the session's configuration, and CAT cannot rely on that file while the session that " +
-				"asks for this one runs commands: " + e.reason() + ". " + e.fix() + ".", e);
-		}
 	}
 
 	/**
@@ -490,6 +476,18 @@ public final class CodexConnectionConfiguration
 			{
 				if (managed && !value.asString("").equals(RUNNER_PERMISSION_PROFILE))
 					throw wideningLayer(layer, setting, value);
+			}
+			case "approval_policy" ->
+			{
+				// Codex turns a managed value into a requirement that replaces the policy that CAT sets on the thread
+				if (managed && !value.asString("").equals(CodexAppServerProtocol.APPROVAL_POLICY))
+				{
+					throw new SessionRefusedException("CAT does not start the session: the Codex configuration layer " +
+						layer + " sets " + setting + " = " + value + ", which Codex turns into a requirement that replaces " +
+						"the approval policy " + CodexAppServerProtocol.APPROVAL_POLICY + " that CAT sets on the session's " +
+						"thread. Set it to \"" + CodexAppServerProtocol.APPROVAL_POLICY + "\" or remove it from " + layer +
+						", then start the session again.");
+				}
 			}
 			case "permissions" -> requireNarrowingProfiles(layer, managed, value, policy);
 			case "sandbox_workspace_write" -> requireNarrowingWorkspaceWrite(layer, value, policy);
@@ -652,8 +650,7 @@ public final class CodexConnectionConfiguration
 
 	/**
 	 * Refuses a layer's {@code [features]} entries that would widen the session or that CAT does not know to be
-	 * harmless. A layer may set {@code network_proxy} to {@code true}, and to {@code false} for a session without
-	 * hosts.
+	 * harmless.
 	 *
 	 * @param layer    the layer
 	 * @param features the layer's {@code features} value
@@ -668,19 +665,41 @@ public final class CodexConnectionConfiguration
 		for (Entry<String, JsonNode> entry : features.properties())
 		{
 			String feature = entry.getKey();
-			String name = "features." + feature;
 			JsonNode value = entry.getValue();
-			boolean isProxy = feature.equals(NETWORK_PROXY_FEATURE);
-			boolean turnsOff = value.isBoolean() && !value.asBoolean();
-			// Without the proxy, Codex does not limit the session's network to its hosts
-			if (isProxy && turnsOff && !policy.hosts().isEmpty())
-				throw wideningLayer(layer, name, value);
+			if (isHarmlessFeature(feature, value, policy))
+				continue;
 
-			boolean isHarmless = value.isBoolean() && (isProxy || SELECTABLE_FEATURES.contains(feature) ||
-				(turnsOff && REMOVABLE_FEATURES.contains(feature)));
-			if (PUBLISHED_FEATURES.contains(feature) && !isHarmless)
-				throw unknownEffectLayer(layer, name);
+			String name = "features." + feature;
+			if (feature.equals(NETWORK_PROXY_FEATURE) && value.isBoolean())
+				throw wideningLayer(layer, name, value);
+			throw unknownEffectLayer(layer, name);
 		}
+	}
+
+	/**
+	 * Indicates whether a {@code [features]} entry of a machine-wide file is harmless: the configuration schema of Codex
+	 * {@code rust-v0.180.0} does not publish the feature, or the value is a boolean that turns off a capability, that
+	 * chooses the model's speed, subagents or the Windows sandbox, or that sets {@code network_proxy}.
+	 * {@code network_proxy = false} is harmless only for a session without hosts.
+	 *
+	 * @param feature the entry's name
+	 * @param value   the entry's value
+	 * @param policy  the session's policy
+	 * @return {@code true} if the entry is harmless
+	 */
+	static boolean isHarmlessFeature(String feature, JsonNode value, ChildPolicy policy)
+	{
+		assert feature != null;
+		assert value != null;
+		assert policy != null;
+		if (!PUBLISHED_FEATURES.contains(feature))
+			return true;
+		if (!value.isBoolean())
+			return false;
+		// Without the proxy, Codex does not limit the session's network to its hosts
+		if (feature.equals(NETWORK_PROXY_FEATURE))
+			return value.asBoolean() || policy.hosts().isEmpty();
+		return SELECTABLE_FEATURES.contains(feature) || (!value.asBoolean() && REMOVABLE_FEATURES.contains(feature));
 	}
 
 	/**

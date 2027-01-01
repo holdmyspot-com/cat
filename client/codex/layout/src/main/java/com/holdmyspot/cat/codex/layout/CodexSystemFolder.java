@@ -43,6 +43,22 @@ public final class CodexSystemFolder
 	 */
 	private static final String REQUIREMENTS_FILE = "requirements.toml";
 	/**
+	 * The name of the machine-wide hooks file, whose commands Codex runs on events of every session.
+	 */
+	private static final String HOOKS_FILE = "hooks.json";
+	/**
+	 * The name of the machine-wide folder of exec policy rules, which decide which commands Codex runs with more access.
+	 */
+	private static final String RULES_FOLDER = "rules";
+	/**
+	 * The name of the machine-wide folder of subagent roles.
+	 */
+	private static final String AGENTS_FOLDER = "agents";
+	/**
+	 * The name of the machine-wide folder of skills.
+	 */
+	private static final String SKILLS_FOLDER = "skills";
+	/**
 	 * Codex's machine-wide folder on a platform whose paths start at a root.
 	 */
 	private static final String ROOTED_FOLDER = "/etc/codex";
@@ -169,8 +185,8 @@ public final class CodexSystemFolder
 	}
 
 	/**
-	 * Returns a folder that holds all three machine-wide files, such as a folder that a test or an installer names in
-	 * place of the machine's.
+	 * Returns a folder that holds all the machine-wide files and folders, such as a folder that a test or an installer
+	 * names in place of the machine's.
 	 *
 	 * @param folder the folder
 	 * @return the folder, which the registry never moves a file out of
@@ -212,6 +228,46 @@ public final class CodexSystemFolder
 		if (managedConfig)
 			return Optional.of(folder.resolve(MANAGED_CONFIG_FILE));
 		return Optional.empty();
+	}
+
+	/**
+	 * Returns the machine-wide hooks file, which may not exist.
+	 *
+	 * @return the file
+	 */
+	public Path hooks()
+	{
+		return folder.resolve(HOOKS_FILE);
+	}
+
+	/**
+	 * Returns the machine-wide folder of exec policy rules, which may not exist.
+	 *
+	 * @return the folder
+	 */
+	public Path rules()
+	{
+		return folder.resolve(RULES_FOLDER);
+	}
+
+	/**
+	 * Returns the machine-wide folder of subagent roles, which may not exist.
+	 *
+	 * @return the folder
+	 */
+	public Path agents()
+	{
+		return folder.resolve(AGENTS_FOLDER);
+	}
+
+	/**
+	 * Returns the machine-wide folder of skills, which may not exist.
+	 *
+	 * @return the folder
+	 */
+	public Path skills()
+	{
+		return folder.resolve(SKILLS_FOLDER);
 	}
 
 	/**

@@ -48,8 +48,8 @@ public final class CodexSystemFolderTest
 
 	/**
 	 * Verifies that on Linux and macOS the folder is {@code /etc/codex}, which holds the configuration, managed
-	 * configuration and requirements files, that the {@code ProgramData} variable is ignored and that the registry is
-	 * not read.
+	 * configuration, requirements and hooks files and the rules, agents and skills folders, that the
+	 * {@code ProgramData} variable is ignored and that the registry is not read.
 	 *
 	 * @param platform the platform
 	 * @throws IOException if the requirements file's location cannot be read
@@ -68,6 +68,10 @@ public final class CodexSystemFolderTest
 		requireThat(folder.config(), "config").isEqualTo(etc.resolve("config.toml"));
 		requireThat(folder.managedConfig(), "managedConfig").isEqualTo(Optional.of(etc.resolve("managed_config.toml")));
 		requireThat(folder.requirements(), "requirements").isEqualTo(etc.resolve("requirements.toml"));
+		requireThat(folder.hooks(), "hooks").isEqualTo(etc.resolve("hooks.json"));
+		requireThat(folder.rules(), "rules").isEqualTo(etc.resolve("rules"));
+		requireThat(folder.agents(), "agents").isEqualTo(etc.resolve("agents"));
+		requireThat(folder.skills(), "skills").isEqualTo(etc.resolve("skills"));
 		requireThat(folder.fallbackCause(), "fallbackCause").isEqualTo(Optional.empty());
 	}
 

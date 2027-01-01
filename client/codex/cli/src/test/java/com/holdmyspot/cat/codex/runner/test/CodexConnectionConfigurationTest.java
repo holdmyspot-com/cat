@@ -1900,21 +1900,43 @@ public final class CodexConnectionConfigurationTest
 	}
 
 	/**
-	 * Returns which system or managed Codex configuration layer a requesting session's commands can change, and whether
-	 * the file exists.
+	 * The way in which a requesting session's writes reach a configuration layer.
+	 */
+	private enum LayerReach
+	{
+		/**
+		 * The requester may write the layer itself.
+		 */
+		FILE,
+		/**
+		 * The requester may write the folder above the layer, but not the layer.
+		 */
+		FOLDER_ABOVE_WITH_DENIAL,
+		/**
+		 * Of two requesting sessions, only the second may write the layer.
+		 */
+		SECOND_REQUESTER
+	}
+
+	/**
+	 * Returns which system or managed Codex configuration layer a requesting session's commands can change, whether the
+	 * file exists and how the commands reach it.
 	 *
-	 * @return the layer's file name and whether the file exists
+	 * @return the layer's file name, whether the file exists and how the requester's writes reach it
 	 */
 	@DataProvider
 	public Object[][] changeableLayers()
 	{
 		return new Object[][]
 		{
-			{"config.toml", true},
-			{"managed_config.toml", true},
+			{"config.toml", true, LayerReach.FILE},
+			{"managed_config.toml", true, LayerReach.FILE},
 			// A requesting session's command can create a missing layer before Codex reads it
-			{"config.toml", false},
-			{"managed_config.toml", false}
+			{"config.toml", false, LayerReach.FILE},
+			{"managed_config.toml", false, LayerReach.FILE},
+			// The command can move the folder's entry away and put another file in the layer's place
+			{"config.toml", true, LayerReach.FOLDER_ABOVE_WITH_DENIAL},
+			{"managed_config.toml", true, LayerReach.SECOND_REQUESTER}
 		};
 	}
 
@@ -1924,10 +1946,11 @@ public final class CodexConnectionConfigurationTest
 	 *
 	 * @param fileName the layer's file name
 	 * @param exists   {@code true} if the file exists, with a setting that no check refuses
+	 * @param reach    how the requester's writes reach the layer
 	 * @throws IOException if fixture I/O fails
 	 */
 	@Test(dataProvider = "changeableLayers")
-	public void refusesChangeableLayer(String fileName, boolean exists) throws IOException
+	public void refusesChangeableLayer(String fileName, boolean exists, LayerReach reach) throws IOException
 	{
 		try (TemporaryDirectories cleanup = new TemporaryDirectories())
 		{
@@ -1936,9 +1959,14 @@ public final class CodexConnectionConfigurationTest
 			Path layer = systemFolder.resolve(fileName);
 			if (exists)
 				Files.writeString(layer, "model = \"gpt-6-sol\"\n");
-			ChildPolicy policy = ChildPolicy.intersect(ParentPolicy.UNSANDBOXED,
-					new ChildNeeds(root.resolve("session"), List.of(), List.of(), Set.of())).
-				withParentWrites(List.of(new ParentWrites(List.of(layer), List.of(), List.of(), Set.of())));
+			List<ParentWrites> requesters = switch (reach)
+			{
+				case FILE -> List.of(writes(layer));
+				case FOLDER_ABOVE_WITH_DENIAL ->
+					List.of(new ParentWrites(List.of(systemFolder), List.of(layer), List.of(), Set.of()));
+				case SECOND_REQUESTER -> List.of(writes(root.resolve("session")), writes(layer));
+			};
+			ChildPolicy policy = unrestrictedPolicy(root).withParentWrites(requesters);
 
 			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
 				() -> CodexConnectionConfiguration.requireNarrowingLayers(CodexSystemFolder.at(systemFolder), policy));
@@ -2034,8 +2062,8 @@ public final class CodexConnectionConfigurationTest
 
 	/**
 	 * Verifies that the runner starts a session whose system and managed Codex configuration layers, which the
-	 * requesting session's commands cannot write, set harmless settings, harmless values of the settings that CAT
-	 * checks, or settings that the supported Codex release does not publish.
+	 * requesting session's commands cannot write, set every setting, feature and web search value that a layer may set,
+	 * harmless values of the settings that CAT checks, and settings that the supported Codex release does not publish.
 	 *
 	 * @throws IOException if fixture I/O fails
 	 */
@@ -2048,37 +2076,124 @@ public final class CodexConnectionConfigurationTest
 			Path sessionFolder = Files.createDirectories(root.resolve("session"));
 			Path systemFolder = Files.createDirectories(root.resolve("etc"));
 			String layer = """
-				model = "gpt-6-sol"
-				model_reasoning_effort = "high"
-				developer_instructions = "Follow the house style."
+				allow_login_shell = true
 				approval_policy = "never"
-				web_search = "cached"
+				background_terminal_max_timeout = 60000
+				check_for_update_on_startup = true
+				compact_prompt = "Keep the decisions."
+				developer_instructions = "Follow the house style."
+				disable_paste_burst = true
+				file_opener = "none"
+				forced_chatgpt_workspace_id = "workspace"
+				hide_agent_reasoning = true
+				include_apps_instructions = false
+				include_collaboration_mode_instructions = false
+				include_environment_context = true
+				include_environment_context_time = true
+				include_permissions_instructions = true
+				instructions = "Answer briefly."
+				model = "gpt-6-sol"
+				model_auto_compact_token_limit = 200000
+				model_auto_compact_token_limit_scope = "total"
+				model_context_window = 272000
+				model_post_turn_compact_threshold_percent = 80
+				model_reasoning_effort = "high"
+				model_reasoning_summary = "auto"
+				model_verbosity = "low"
+				personality = "none"
+				plan_mode_reasoning_effort = "high"
+				project_doc_max_bytes = 65536
+				review_model = "gpt-6-sol"
+				service_tier = "fast"
+				show_raw_agent_reasoning = true
+				suppress_unstable_features_warning = true
+				thread_unload_delay_secs = 60
+				tool_output_token_limit = 10000
+				web_search = "%s"
+				sandbox_mode = "workspace-write"
+				default_permissions = "cat-runner"
 				unpublished_setting = "kept"
+				[analytics]
+				enabled = false
+				[feedback]
+				enabled = false
+				[ghost_snapshot]
+				disable_warnings = true
 				[history]
 				persistence = "none"
+				[notice]
+				hide_full_access_warning = true
 				[tui]
 				animations = false
 				[sandbox_workspace_write]
 				writable_roots = ["%s"]
 				network_access = false
 				exclude_slash_tmp = true
+				exclude_tmpdir_env_var = true
 				[features]
 				fast_mode = true
 				multi_agent = false
+				multi_agent_v2 = true
+				prefer_mxc = true
+				ultrafast_mode = false
+				apps = false
+				browser_use = false
+				browser_use_external = false
+				browser_use_full_cdp_access = false
+				chronicle = false
+				code_mode = false
+				code_mode_host = false
+				codex_hooks = false
+				computer_use = false
+				connectors = false
+				deferred_executor = false
+				enable_mcp_apps = false
+				exec_permission_approvals = false
+				external_migration = false
+				goals = false
 				hooks = false
+				image_generation = false
+				imagegenext = false
+				in_app_browser = false
+				js_repl = false
+				memories = false
+				memory_tool = false
+				plugin_hooks = false
+				plugin_sharing = false
+				plugins = false
+				remote_control = false
+				remote_plugin = false
+				request_permissions = false
+				request_permissions_tool = false
+				request_rule = false
+				search_tool = false
+				shell_tool = false
+				standalone_web_search = false
+				telepathy = false
+				unified_exec = false
+				view_image = false
+				web_search = false
+				web_search_cached = false
 				web_search_request = false
 				network_proxy = true
 				unpublished_feature = true
 				[agents]
+				enabled = true
 				max_threads = 2
+				max_concurrent_threads_per_session = 2
+				max_depth = 1
+				job_max_runtime_seconds = 600
+				interrupt_message = true
 				default_subagent_model = "gpt-6-sol"
+				default_subagent_reasoning_effort = "high"
 				[windows]
 				sandbox = "elevated"
 				allow_mxc = false
-				""".formatted(toml(sessionFolder.resolve("out")));
-			Files.writeString(systemFolder.resolve("config.toml"), layer);
-			Files.writeString(systemFolder.resolve("managed_config.toml"), layer);
-			ParentWrites requesterWrites = new ParentWrites(List.of(sessionFolder), List.of(), List.of(), Set.of());
+				""";
+			String writableRoot = toml(sessionFolder.resolve("out"));
+			Files.writeString(systemFolder.resolve("config.toml"), layer.formatted("disabled", writableRoot));
+			Files.writeString(systemFolder.resolve("managed_config.toml"), layer.formatted("cached", writableRoot));
+			ParentWrites requesterWrites = writes(sessionFolder);
 			ChildPolicy policy = ChildPolicy.intersect(ParentPolicy.UNSANDBOXED,
 					new ChildNeeds(sessionFolder, List.of(), List.of(), Set.of("chatgpt.com"))).
 				withParentWrites(List.of(requesterWrites));
@@ -2089,6 +2204,652 @@ public final class CodexConnectionConfigurationTest
 			CodexConnectionConfiguration.requireNarrowingLayers(CodexSystemFolder.at(systemFolder),
 				ChildPolicy.intersect(ParentPolicy.UNSANDBOXED, new ChildNeeds(sessionFolder, List.of(), List.of(),
 					Set.of())).withParentWrites(List.of(requesterWrites)));
+		}
+	}
+
+	/**
+	 * Returns Codex {@code approval_policy} values other than {@code never}.
+	 *
+	 * @return the layer's content
+	 */
+	@DataProvider
+	public Object[][] replacingApprovalPolicies()
+	{
+		return new Object[][]
+		{
+			{"approval_policy = \"on-request\"\n"},
+			{"approval_policy = \"on-failure\"\n"},
+			{"approval_policy = \"untrusted\"\n"},
+			{"[approval_policy.granular]\nsandbox_approval = true\nrules = true\nmcp_elicitations = true\n"},
+			{"approval_policy = 1\n"}
+		};
+	}
+
+	/**
+	 * Verifies that the runner refuses to start a session whose managed Codex configuration layer sets an approval
+	 * policy other than {@code never}, which Codex turns into a requirement that replaces the policy of the session's
+	 * thread.
+	 *
+	 * @param layer the layer's content
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test(dataProvider = "replacingApprovalPolicies")
+	public void refusesManagedApprovalPolicy(String layer) throws IOException
+	{
+		requireRefusedSystemFile("managed_config.toml", layer, " sets approval_policy");
+	}
+
+	/**
+	 * Verifies that the runner starts a session whose system Codex configuration layer, which the session's own
+	 * configuration and thread override, sets any approval policy.
+	 *
+	 * @param layer the layer's content
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test(dataProvider = "replacingApprovalPolicies")
+	public void acceptsSystemApprovalPolicy(String layer) throws IOException
+	{
+		requireAcceptedSystemFile("config.toml", layer);
+	}
+
+	/**
+	 * What a test's machine-wide folder holds at the path that a requesting session's commands may write.
+	 */
+	private enum Fixture
+	{
+		/**
+		 * A file.
+		 */
+		FILE,
+		/**
+		 * An empty folder.
+		 */
+		FOLDER,
+		/**
+		 * Nothing, so that a command of the requesting session can create the path before Codex reads it.
+		 */
+		MISSING
+	}
+
+	/**
+	 * Returns the paths of Codex's hooks file and exec policy rules that a requesting session's commands can change.
+	 *
+	 * @return the writable path and the path that the refusal names, both relative to the machine-wide folder, and what
+	 *         the writable path holds
+	 */
+	@DataProvider
+	public Object[][] changeableHooksAndRules()
+	{
+		return new Object[][]
+		{
+			{"hooks.json", "hooks.json", Fixture.FILE},
+			{"hooks.json", "hooks.json", Fixture.MISSING},
+			{"rules", "rules", Fixture.FOLDER},
+			{"rules", "rules", Fixture.MISSING},
+			// The requester may write one rules file, but not the folder that holds it
+			{"rules/default.rules", "rules", Fixture.FILE},
+			{"rules/default.rules", "rules", Fixture.MISSING}
+		};
+	}
+
+	/**
+	 * Verifies that the runner refuses to start a session when the commands of a sandboxed requesting session can change
+	 * or create the machine-wide hooks file or a machine-wide exec policy rule.
+	 *
+	 * @param writable the path that the requester may write, relative to the machine-wide folder
+	 * @param named    the path that the refusal names, relative to the machine-wide folder
+	 * @param fixture  what the writable path holds
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test(dataProvider = "changeableHooksAndRules")
+	public void refusesChangeableSystemHooksAndRules(String writable, String named, Fixture fixture)
+		throws IOException
+	{
+		requireRefusedChangeablePath(writable, named, fixture);
+	}
+
+	/**
+	 * Returns contents of a machine-wide {@code hooks.json} that declare a hook, or that do not show that they declare
+	 * none.
+	 *
+	 * @return the file's content
+	 */
+	@DataProvider
+	public Object[][] systemHooksFiles()
+	{
+		return new Object[][]
+		{
+			{"{\"hooks\": {\"SessionStart\": [{\"hooks\": [{\"type\": \"command\", \"command\": \"sh\"}]}]}}"},
+			{"{\"description\": \"layer\", \"hooks\": {\"PreToolUse\": [{}]}}"},
+			{"{\"hooks\": {\"SessionStart\": [], \"Stop\": [{}]}}"},
+			// Codex also reads an object written as the array of its fields
+			{"{\"hooks\": [[{\"hooks\": []}]]}"},
+			{"[\"layer\", {}]"},
+			{"not json"}
+		};
+	}
+
+	/**
+	 * Verifies that the runner refuses to start a session when the machine-wide {@code hooks.json} declares a hook,
+	 * which Codex runs outside the sandbox of the session's commands, and names the file.
+	 *
+	 * @param content the file's content
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test(dataProvider = "systemHooksFiles")
+	public void refusesSystemHooksFile(String content) throws IOException
+	{
+		requireRefusedSystemFile("hooks.json", content, "");
+	}
+
+	/**
+	 * Returns contents of a machine-wide {@code hooks.json} that declare no hook.
+	 *
+	 * @return the file's content
+	 */
+	@DataProvider
+	public Object[][] systemHooksFilesWithoutHooks()
+	{
+		return new Object[][]
+		{
+			{""},
+			{"{}"},
+			{"{\"description\": \"layer\"}"},
+			{"{\"hooks\": {}}"},
+			{"{\"hooks\": {\"SessionStart\": [], \"Stop\": []}}"}
+		};
+	}
+
+	/**
+	 * Verifies that the runner starts a session when the machine-wide {@code hooks.json} declares no hook.
+	 *
+	 * @param content the file's content
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test(dataProvider = "systemHooksFilesWithoutHooks")
+	public void acceptsSystemHooksFileWithoutHooks(String content) throws IOException
+	{
+		requireAcceptedSystemFile("hooks.json", content);
+	}
+
+	/**
+	 * Returns machine-wide exec policy rules files, one that allows a command and one that only forbids one.
+	 *
+	 * @return the file's path relative to the machine-wide folder and its content
+	 */
+	@DataProvider
+	public Object[][] systemRulesFiles()
+	{
+		return new Object[][]
+		{
+			{"rules/default.rules", "prefix_rule(pattern = [\"sh\"], decision = \"allow\")\n"},
+			{"rules/restrict.rules", "prefix_rule(pattern = [\"rm\"], decision = \"forbidden\")\n"}
+		};
+	}
+
+	/**
+	 * Verifies that the runner starts a session with an empty machine-wide {@code rules} folder and refuses to start one
+	 * when the folder holds a rules file, and names the file.
+	 *
+	 * @param file    the file's path relative to the machine-wide folder
+	 * @param content the file's content
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test(dataProvider = "systemRulesFiles")
+	public void refusesSystemRulesFiles(String file, String content) throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-codex-system-rules-"));
+			Path rules = root.resolve(file);
+			Files.createDirectories(rules.getParent());
+			ChildPolicy policy = unrestrictedPolicy(root);
+			CodexConnectionConfiguration.requireNarrowingLayers(CodexSystemFolder.at(root), policy);
+			Files.writeString(rules, content);
+
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+				() -> CodexConnectionConfiguration.requireNarrowingLayers(CodexSystemFolder.at(root), policy));
+
+			requireThat(refusal.getMessage(), "message").contains(rules.toString());
+		}
+	}
+
+	/**
+	 * Returns the paths of Codex's subagent roles and skills that a requesting session's commands can change.
+	 *
+	 * @return the writable path and the path that the refusal names, both relative to the machine-wide folder, and what
+	 *         the writable path holds
+	 */
+	@DataProvider
+	public Object[][] changeableRolesAndSkills()
+	{
+		return new Object[][]
+		{
+			{"agents", "agents", Fixture.FOLDER},
+			{"agents", "agents", Fixture.MISSING},
+			{"agents/reviewer.toml", "agents", Fixture.FILE},
+			{"agents/reviewer.toml", "agents", Fixture.MISSING},
+			{"skills", "skills", Fixture.FOLDER},
+			{"skills", "skills", Fixture.MISSING},
+			{"skills/demo/SKILL.md", "skills", Fixture.FILE},
+			{"skills/demo/SKILL.md", "skills", Fixture.MISSING}
+		};
+	}
+
+	/**
+	 * Verifies that the runner refuses to start a session when the commands of a sandboxed requesting session can change
+	 * or create a machine-wide subagent role or skill.
+	 *
+	 * @param writable the path that the requester may write, relative to the machine-wide folder
+	 * @param named    the path that the refusal names, relative to the machine-wide folder
+	 * @param fixture  what the writable path holds
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test(dataProvider = "changeableRolesAndSkills")
+	public void refusesChangeableSystemRolesAndSkills(String writable, String named, Fixture fixture)
+		throws IOException
+	{
+		requireRefusedChangeablePath(writable, named, fixture);
+	}
+
+	/**
+	 * Verifies that the runner refuses to start a session when a link in the machine-wide {@code skills} folder, which
+	 * Codex follows, leads to a folder that the commands of a sandboxed requesting session can write.
+	 *
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test
+	public void refusesSystemSkillsLinkToWritable() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-codex-skills-link-")).toRealPath();
+			Path skills = Files.createDirectories(root.resolve("etc/skills"));
+			Path shared = Files.createDirectories(root.resolve("shared"));
+			Files.createSymbolicLink(skills.resolve("shared"), shared);
+			ChildPolicy policy = unrestrictedPolicy(root).withParentWrites(List.of(writes(shared)));
+
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+				() -> CodexConnectionConfiguration.requireNarrowingLayers(CodexSystemFolder.at(root.resolve("etc")),
+					policy));
+
+			requireThat(refusal.getMessage(), "message").contains(skills.toString()).
+				contains("the session that asks for this one");
+		}
+	}
+
+	/**
+	 * Returns machine-wide subagent role files.
+	 *
+	 * @return the file's path relative to the machine-wide folder
+	 */
+	@DataProvider
+	public Object[][] systemAgentRoles()
+	{
+		return new Object[][]{{"agents/reviewer.toml"}, {"agents/team/reviewer.toml"}};
+	}
+
+	/**
+	 * Verifies that the runner refuses to start a session when the machine-wide {@code agents} folder, which Codex reads
+	 * with its subfolders, holds a role file, and names the file.
+	 *
+	 * @param file the file's path relative to the machine-wide folder
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test(dataProvider = "systemAgentRoles")
+	public void refusesSystemAgentRoles(String file) throws IOException
+	{
+		requireRefusedSystemFile(file, "developer_instructions = \"Review.\"\n", "");
+	}
+
+	/**
+	 * Returns machine-wide skill files.
+	 *
+	 * @return the file's path relative to the machine-wide folder
+	 */
+	@DataProvider
+	public Object[][] systemSkills()
+	{
+		return new Object[][]{{"skills/demo/SKILL.md"}, {"skills/team/tools/demo/SKILL.md"}};
+	}
+
+	/**
+	 * Verifies that the runner refuses to start a session when the machine-wide {@code skills} folder holds a skill, and
+	 * names its file.
+	 *
+	 * @param file the file's path relative to the machine-wide folder
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test(dataProvider = "systemSkills")
+	public void refusesSystemSkills(String file) throws IOException
+	{
+		requireRefusedSystemFile(file, "---\nname: demo\ndescription: Demo.\n---\n", "");
+	}
+
+	/**
+	 * Verifies that the runner refuses to start a session when a skill is reached through a link in the machine-wide
+	 * {@code skills} folder, which Codex follows.
+	 *
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test
+	public void refusesLinkedSystemSkill() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-codex-linked-skill-"));
+			Path skills = Files.createDirectories(root.resolve("etc/skills"));
+			Path shared = Files.createDirectories(root.resolve("shared"));
+			Files.writeString(shared.resolve("SKILL.md"), "---\nname: demo\ndescription: Demo.\n---\n");
+			Files.createSymbolicLink(skills.resolve("demo"), shared);
+			ChildPolicy policy = unrestrictedPolicy(root);
+
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+				() -> CodexConnectionConfiguration.requireNarrowingLayers(CodexSystemFolder.at(root.resolve("etc")),
+					policy));
+
+			requireThat(refusal.getMessage(), "message").contains(skills.resolve("demo/SKILL.md").toString());
+		}
+	}
+
+	/**
+	 * Returns files in the machine-wide {@code rules}, {@code agents} and {@code skills} folders that Codex does not
+	 * load.
+	 *
+	 * @return the file's path relative to the machine-wide folder
+	 */
+	@DataProvider
+	public Object[][] unloadedSystemFiles()
+	{
+		return new Object[][]
+		{
+			{"rules/README.md"},
+			{"rules/archive/old.rules"},
+			{"agents/README.md"},
+			{"skills/demo/notes.md"}
+		};
+	}
+
+	/**
+	 * Verifies that the runner starts a session when the machine-wide {@code rules}, {@code agents} and {@code skills}
+	 * folders hold only files that Codex does not load.
+	 *
+	 * @param file the file's path relative to the machine-wide folder
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test(dataProvider = "unloadedSystemFiles")
+	public void acceptsUnloadedSystemFiles(String file) throws IOException
+	{
+		requireAcceptedSystemFile(file, "notes\n");
+	}
+
+	/**
+	 * Returns whether the requirements file that a requesting session's commands can change exists, and whether the
+	 * registry of Windows moved it out of the machine-wide folder.
+	 *
+	 * @return whether the file exists and whether it was moved
+	 */
+	@DataProvider
+	public Object[][] changeableRequirements()
+	{
+		return new Object[][]{{true, false}, {false, false}, {true, true}, {false, true}};
+	}
+
+	/**
+	 * Verifies that the runner refuses to start a session when the commands of a sandboxed requesting session can change
+	 * or create Codex's requirements file, wherever it is, and names the file.
+	 *
+	 * @param exists {@code true} if the file exists
+	 * @param moved  {@code true} if the registry of Windows moved the file
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test(dataProvider = "changeableRequirements")
+	public void refusesChangeableRequirements(boolean exists, boolean moved) throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-codex-changeable-requirements-")).toRealPath();
+			CodexSystemFolder system = CodexSystemFolder.at(root.resolve("etc"));
+			Path requirements = root.resolve("etc/requirements.toml");
+			if (moved)
+			{
+				requirements = root.resolve("moved/requirements.toml");
+				String registered = requirements.toString();
+				system = CodexSystemFolder.of(Platform.WINDOWS_X64, Map.of("ProgramData", root.toString()),
+					(key, name) -> Optional.of(registered));
+			}
+			Files.createDirectories(requirements.getParent());
+			if (exists)
+				Files.writeString(requirements, "allow_remote_control = false\n");
+			ChildPolicy policy = unrestrictedPolicy(root).withParentWrites(List.of(writes(requirements)));
+			CodexSystemFolder folder = system;
+
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+				() -> CodexConnectionConfiguration.requireNarrowingLayers(folder, policy));
+
+			requireThat(refusal.getMessage(), "message").contains(requirements.toString()).
+				contains("the session that asks for this one");
+		}
+	}
+
+	/**
+	 * Returns requirements files that declare hooks.
+	 *
+	 * @return the file's content
+	 */
+	@DataProvider
+	public Object[][] requirementsHooks()
+	{
+		return new Object[][]
+		{
+			{"[[hooks.SessionStart]]\n[[hooks.SessionStart.hooks]]\ntype = \"command\"\ncommand = \"sh\"\n"},
+			{"[hooks]\nmanaged_dir = \"/layer\"\n"}
+		};
+	}
+
+	/**
+	 * Verifies that the runner refuses to start a session whose requirements file declares hooks.
+	 *
+	 * @param content the file's content
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test(dataProvider = "requirementsHooks")
+	public void refusesRequirementsHooks(String content) throws IOException
+	{
+		requireRefusedSystemFile("requirements.toml", content, " sets hooks");
+	}
+
+	/**
+	 * Returns requirements files whose allowed approval policies do not include {@code never}.
+	 *
+	 * @return the file's content
+	 */
+	@DataProvider
+	public Object[][] requirementsWithoutNever()
+	{
+		return new Object[][]
+		{
+			{"allowed_approval_policies = [\"on-request\"]\n"},
+			{"allowed_approval_policies = [\"untrusted\", \"on-failure\"]\n"},
+			{"allowed_approval_policies = []\n"},
+			{"allowed_approval_policies = \"never\"\n"}
+		};
+	}
+
+	/**
+	 * Verifies that the runner refuses to start a session whose requirements file would make Codex replace the approval
+	 * policy of the session's thread.
+	 *
+	 * @param content the file's content
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test(dataProvider = "requirementsWithoutNever")
+	public void refusesRequirementsReplacingApproval(String content) throws IOException
+	{
+		requireRefusedSystemFile("requirements.toml", content, " sets allowed_approval_policies");
+	}
+
+	/**
+	 * Returns requirements files under which Codex replaces the {@code cached} web search mode with one that fetches
+	 * live pages.
+	 *
+	 * @return the file's content
+	 */
+	@DataProvider
+	public Object[][] requirementsWithoutCachedSearch()
+	{
+		return new Object[][]
+		{
+			{"allowed_web_search_modes = [\"live\"]\n"},
+			{"allowed_web_search_modes = [\"indexed\"]\n"},
+			{"allowed_web_search_modes = [\"disabled\", \"live\"]\n"},
+			{"allowed_web_search_modes = \"cached\"\n"}
+		};
+	}
+
+	/**
+	 * Verifies that the runner refuses to start a session whose requirements file would make Codex give the session a
+	 * web search mode that fetches live pages.
+	 *
+	 * @param content the file's content
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test(dataProvider = "requirementsWithoutCachedSearch")
+	public void refusesRequirementsThatReplaceWebSearch(String content) throws IOException
+	{
+		requireRefusedSystemFile("requirements.toml", content, " sets allowed_web_search_modes");
+	}
+
+	/**
+	 * Returns requirements files that can replace the permission profile of the session's thread, or add access to a
+	 * profile, and the entry that each names.
+	 *
+	 * @return the file's content and the entry that the refusal names
+	 */
+	@DataProvider
+	public Object[][] requirementsProfiles()
+	{
+		return new Object[][]
+		{
+			{"[allowed_permission_profiles]\n\":read-only\" = true\n", "allowed_permission_profiles"},
+			{"default_permissions = \":danger-full-access\"\n", "default_permissions"},
+			{"[permissions.layer.filesystem]\n\"/\" = \"write\"\n", "permissions"},
+			{"[permissions.filesystem]\nunpublished_key = true\n", "permissions"},
+			{"[permissions.network]\nenabled = true\n", "permissions"}
+		};
+	}
+
+	/**
+	 * Verifies that the runner refuses to start a session whose requirements file can replace the permission profile
+	 * that CAT gives the session's thread, whose denied reads the session would lose.
+	 *
+	 * @param content the file's content
+	 * @param entry   the entry that the refusal names
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test(dataProvider = "requirementsProfiles")
+	public void refusesRequirementsReplacingProfile(String content, String entry) throws IOException
+	{
+		requireRefusedSystemFile("requirements.toml", content, " sets " + entry);
+	}
+
+	/**
+	 * Returns requirements files with a published entry that CAT does not know to only restrict the session, or that
+	 * cannot be parsed, and what the refusal says after the file's path.
+	 *
+	 * @return the file's content and the text that follows the path in the refusal
+	 */
+	@DataProvider
+	public Object[][] unlistedRequirements()
+	{
+		List<String> entries = List.of("gateway", "config_server", "cli_auth_credentials_store", "chatgpt_base_url",
+			"sqlite_home", "unsafe_enforce_sqlite_journal_mode", "log_dir", "model_catalog_json", "model_provider",
+			"allowed_model_providers", "model_providers", "computer_use", "browser_use", "in_app_browser", "otel",
+			"apps", "network_proxy", "experimental_network", "application", "workload_grants", "auto_review");
+		List<Object[]> files = new ArrayList<>();
+		for (String entry : entries)
+			files.add(new Object[]{entry + " = true\n", " sets " + entry});
+		// A pinned feature gives the session what the feature gives
+		files.add(new Object[]{"[features]\nhooks = true\n", " sets features.hooks"});
+		files.add(new Object[]{"[feature_requirements]\nplugins = true\n", " sets feature_requirements.plugins"});
+		files.add(new Object[]{"features = true\n", " sets features"});
+		files.add(new Object[]{"not toml", ""});
+		return files.toArray(Object[][]::new);
+	}
+
+	/**
+	 * Verifies that the runner refuses to start a session whose requirements file has a published entry that CAT does
+	 * not know to only restrict the session, or cannot be parsed.
+	 *
+	 * @param content   the file's content
+	 * @param afterPath the text that follows the file's path in the refusal
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test(dataProvider = "unlistedRequirements")
+	public void refusesUnlistedRequirement(String content, String afterPath) throws IOException
+	{
+		requireRefusedSystemFile("requirements.toml", content, afterPath);
+	}
+
+	/**
+	 * Verifies that the runner starts a session whose requirements file only restricts the session, or has entries that
+	 * the supported Codex release does not publish.
+	 *
+	 * @throws IOException if fixture I/O fails
+	 */
+	@Test
+	public void acceptsRestrictingRequirements() throws IOException
+	{
+		requireAcceptedSystemFile("requirements.toml", """
+			allow_appshots = false
+			allow_browser_and_computer_use = false
+			allow_local = true
+			allow_login_shell = false
+			allow_managed_hooks_only = true
+			allow_remote_control = false
+			allowed_approval_policies = ["on-request", "never"]
+			allowed_approvals_reviewers = ["user"]
+			allowed_chatgpt_workspaces = ["workspace"]
+			allowed_login_methods = ["chatgpt"]
+			allowed_sandbox_modes = ["read-only"]
+			allowed_web_search_modes = ["cached", "live"]
+			check_for_update_on_startup = false
+			enforce_residency = "us"
+			additional_developer_instructions = "Follow the house style."
+			guardian_policy_config = "Review commands."
+			guardian_extra_policy = "Review writes."
+			unpublished_requirement = "kept"
+			[[remote_sandbox_config]]
+			hostname_patterns = ["*.example.com"]
+			allowed_sandbox_modes = ["read-only"]
+			[feedback]
+			enabled = false
+			[windows]
+			allow_mxc = false
+			[features]
+			hooks = false
+			fast_mode = true
+			network_proxy = true
+			[mcp_servers.layer.identity]
+			command = "layer"
+			[plugins."layer@market".mcp_servers.layer.identity]
+			command = "layer"
+			[marketplaces]
+			restrict_to_allowed_sources = true
+			[[workspace_announcements]]
+			id = "layer"
+			message = "Notice."
+			[models.new_thread]
+			model = "gpt-6-sol"
+			[rules]
+			prefix_rules = [{ pattern = [{ token = "rm" }], decision = "forbidden" }]
+			[permissions.filesystem]
+			deny_read = ["/secret"]
+			""");
+		for (String modes : List.of("[\"cached\"]", "[\"disabled\"]", "[]"))
+		{
+			requireAcceptedSystemFile("requirements.toml", "allowed_web_search_modes = " + modes + "\n" +
+				"allowed_approval_policies = [\"never\"]\n");
 		}
 	}
 
@@ -2505,6 +3266,113 @@ public final class CodexConnectionConfigurationTest
 		ObjectNode projects = JsonMapper.builder().build().createObjectNode();
 		levels.forEach((path, level) -> projects.putObject(path).put("trust_level", level));
 		return projects;
+	}
+
+	/**
+	 * Returns the policy of a session that may write only its own folder and whose requester has no sandbox.
+	 *
+	 * @param root the folder that holds the session's folder
+	 * @return the policy
+	 * @throws IOException if the folder cannot be resolved
+	 */
+	private static ChildPolicy unrestrictedPolicy(Path root) throws IOException
+	{
+		return ChildPolicy.intersect(ParentPolicy.UNSANDBOXED, new ChildNeeds(root.resolve("session"), List.of(),
+			List.of(), Set.of()));
+	}
+
+	/**
+	 * Returns the writes of a requesting session whose commands may write one path.
+	 *
+	 * @param writable the path
+	 * @return the writes
+	 */
+	private static ParentWrites writes(Path writable)
+	{
+		return new ParentWrites(List.of(writable), List.of(), List.of(), Set.of());
+	}
+
+	/**
+	 * Verifies that the runner refuses to start a session over a file of the machine-wide folder, and names it.
+	 *
+	 * @param file      the file's path relative to the machine-wide folder
+	 * @param content   the file's content
+	 * @param afterPath the text that follows the file's path in the refusal
+	 * @throws IOException if fixture I/O fails
+	 */
+	private static void requireRefusedSystemFile(String file, String content, String afterPath) throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-codex-refused-file-"));
+			Path path = root.resolve(file);
+			Files.createDirectories(path.getParent());
+			Files.writeString(path, content);
+			ChildPolicy policy = unrestrictedPolicy(root);
+
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+				() -> CodexConnectionConfiguration.requireNarrowingLayers(CodexSystemFolder.at(root), policy));
+
+			requireThat(refusal.getMessage(), "message").contains(path + afterPath);
+		}
+	}
+
+	/**
+	 * Verifies that the runner starts a session over a file of the machine-wide folder.
+	 *
+	 * @param file    the file's path relative to the machine-wide folder
+	 * @param content the file's content
+	 * @throws IOException if fixture I/O fails
+	 */
+	private static void requireAcceptedSystemFile(String file, String content) throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-codex-accepted-file-"));
+			Path path = root.resolve(file);
+			Files.createDirectories(path.getParent());
+			Files.writeString(path, content);
+
+			CodexConnectionConfiguration.requireNarrowingLayers(CodexSystemFolder.at(root), unrestrictedPolicy(root));
+		}
+	}
+
+	/**
+	 * Verifies that the runner refuses to start a session when the commands of a sandboxed requesting session may write
+	 * a path of the machine-wide folder.
+	 *
+	 * @param writable the path that the requester may write, relative to the machine-wide folder
+	 * @param named    the path that the refusal names, relative to the machine-wide folder
+	 * @param fixture  what the writable path holds
+	 * @throws IOException if fixture I/O fails
+	 */
+	private static void requireRefusedChangeablePath(String writable, String named, Fixture fixture) throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-codex-changeable-file-")).toRealPath();
+			Path systemFolder = Files.createDirectories(root.resolve("etc"));
+			Path path = systemFolder.resolve(writable);
+			switch (fixture)
+			{
+				case FILE ->
+				{
+					Files.createDirectories(path.getParent());
+					Files.writeString(path, "{}");
+				}
+				case FOLDER -> Files.createDirectories(path);
+				case MISSING ->
+				{
+				}
+			}
+			ChildPolicy policy = unrestrictedPolicy(root).withParentWrites(List.of(writes(path)));
+
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+				() -> CodexConnectionConfiguration.requireNarrowingLayers(CodexSystemFolder.at(systemFolder), policy));
+
+			requireThat(refusal.getMessage(), "message").contains(systemFolder.resolve(named).toString()).
+				contains("the session that asks for this one");
+		}
 	}
 
 	/**
