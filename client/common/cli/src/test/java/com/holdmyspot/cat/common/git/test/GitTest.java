@@ -1091,6 +1091,39 @@ public final class GitTest
 	}
 
 	/**
+	 * Verifies that a commit starts no merge driver that the repository's configuration names, although the repository
+	 * records a resolution of the conflict that a file holds, which Git replays through that driver after a commit.
+	 *
+	 * @throws IOException if the repository fixture cannot be created or Git fails
+	 */
+	@Test
+	public void commitRunsNoMergeDriver() throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-git-"));
+			Path project = GitWorkTrees.create(root.resolve("project"));
+			Files.writeString(project.resolve("conflicted.txt"),
+				"<<<<<<< ours\nours\n=======\ntheirs\n>>>>>>> theirs\n", UTF_8);
+			// Git finds the resolution under the name that its list of unresolved files gives the file
+			String conflict = "1".repeat(40);
+			Path resolution = Files.createDirectories(project.resolve(".git/rr-cache").resolve(conflict));
+			Files.writeString(resolution.resolve("preimage"), "<<<<<<<\nours\n=======\ntheirs\n>>>>>>>\n", UTF_8);
+			Files.writeString(resolution.resolve("postimage"), "resolved\n", UTF_8);
+			Files.writeString(project.resolve(".git/MERGE_RR"), conflict + "\tconflicted.txt\0", UTF_8);
+			MarkerPrograms programs = new MarkerPrograms(root.resolve("ran"));
+			Git git = new Git(project);
+			git.run("config", "merge.marker.driver", programs.command("driver"));
+			MarkerPrograms.addAttributes(project, "conflicted.txt merge=marker");
+
+			int status = git.status("commit", "--quiet", "--allow-empty", "--message", "resolved");
+
+			requireThat(programs.ran(), "ran").isEmpty();
+			requireThat(status, "status").isEqualTo(0);
+		}
+	}
+
+	/**
 	 * Verifies that cloning a repository over another protocol than the local one fails and starts no program that the
 	 * environment names for that protocol.
 	 *

@@ -27,9 +27,10 @@ import java.util.concurrent.Future;
  * <p>
  * A command runs no program that the repository names, so that code which can write the repository cannot have a
  * program run wherever this class runs Git. No hook runs, whether a hooks folder holds it or configuration defines it,
- * the system's and the user's included. The programs that the repository's configuration names to watch, filter or
- * convert files or to maintain the repository do not run either; filters that the system's or the user's configuration
- * names still run. A command cannot reach a remote, so one that needs an object that the repository lacks fails.
+ * the system's and the user's included. The programs that the repository's configuration names to watch, filter, merge
+ * or convert files or to maintain the repository do not run either; filters that the system's or the user's
+ * configuration names still run. A command cannot reach a remote, so one that needs an object that the repository lacks
+ * fails.
  * <p>
  * Only these subcommands run: {@code add}, {@code cat-file}, {@code check-ignore}, {@code checkout}, {@code clone},
  * {@code commit}, {@code config}, {@code diff}, {@code hash-object}, {@code init}, {@code ls-files}, {@code ls-tree},
@@ -37,9 +38,10 @@ import java.util.concurrent.Future;
  * {@code update-index}, {@code worktree} and {@code write-tree}. Before the subcommand, only the options {@code -c},
  * {@code --literal-pathspecs}, {@code --git-dir=}, {@code --work-tree=.} and {@code --no-replace-objects} are accepted.
  * Any other command fails before Git starts. No command opens an editor, so a {@code commit} without a message fails. A
- * {@code commit} is not signed, and one with nothing staged records an empty commit. A {@code show} prints a commit in
- * Git's "medium" format, whatever format the configuration sets, and checks no signature, and neither it nor a
- * {@code diff} converts a file's content for display. A {@code clone} reads only a repository in a local folder.
+ * {@code commit} is not signed and replays no recorded resolution of a conflict, and one with nothing staged records an
+ * empty commit. A {@code show} prints a commit in Git's "medium" format, whatever format the configuration sets, and
+ * checks no signature, and neither it nor a {@code diff} converts a file's content for display. A {@code clone} reads
+ * only a repository in a local folder.
  * <p>
  * Before a command that can run a hook, Git lists the hooks that configuration defines, and before one that reads file
  * content, the filters of the repository. The command fails if configuration defines a hook whose name holds {@code =},

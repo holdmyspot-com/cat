@@ -112,6 +112,9 @@ final class RepositoryPrograms
 			"-c", "core.hooksPath=" + emptyHooksFolder(),
 			"-c", "maintenance.auto=false",
 			"-c", "gc.auto=0",
+			// Otherwise a commit that meets a recorded resolution of a conflict replays it, which starts the merge drivers
+			// that the repository names
+			"-c", "rerere.enabled=false",
 			// Otherwise a diff shows a changed submodule by running a diff in it, which converts its files with the
 			// programs that the submodule names
 			"-c", "diff.submodule=short",

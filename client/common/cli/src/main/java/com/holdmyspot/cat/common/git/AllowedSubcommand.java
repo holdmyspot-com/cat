@@ -45,9 +45,10 @@ enum AllowedSubcommand
 	 */
 	CLONE("clone"),
 	/**
-	 * Starts a signing program: {@code --no-gpg-sign}. Starts filters, which are replaced, and a submodule's programs
-	 * when Git lists the changed files, either for the text that an editor receives, which {@code --no-status} leaves
-	 * out, or to explain that nothing is staged: {@code --allow-empty} has Git record such a commit instead. With
+	 * Starts a signing program: {@code --no-gpg-sign}. Starts merge drivers when it replays the recorded resolution of a
+	 * conflict: {@code rerere.enabled=false}. Starts filters, which are replaced, and a submodule's programs when Git
+	 * lists the changed files, either for the text that an editor receives, which {@code --no-status} leaves out, or to
+	 * explain that nothing is staged: {@code --allow-empty} has Git record such a commit instead. With
 	 * {@code --trailer} it would start trailer commands, and with {@code --dry-run}, {@code --short} or a like option it
 	 * would list the changed files; CAT passes none of these.
 	 */
