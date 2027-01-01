@@ -12,12 +12,18 @@ import com.holdmyspot.cat.common.secrets.GitWorktreeRegistrarSecrets;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * The {@link WorktreeRegistrar} that runs Git itself, in place, with the file system access of the process that runs
@@ -29,11 +35,14 @@ import java.util.Optional;
  * rewrites the {@code .git} file of every other worktree that the repository registers, and in a copied project those
  * registrations name the original project's worktrees, which the command would then link to the copy.
  * <p>
- * No operation deletes or writes through a link on the way to a campaign's worktree. CAT checks every part of that way
- * below the project, or below the campaign directory of a campaign outside the project. It also deletes a worktree's
- * files itself, without following any link among them, and then has Git prune the registration, because
- * {@code git worktree remove} opens the worktree again by its path. {@code git worktree add} opens that path by name
- * too, so Git follows a link that another process puts there after CAT's check.
+ * No operation deletes or writes through a link on the way to a campaign's worktree or to its registration. CAT checks
+ * every part of the way to the worktree below the project, or below the campaign directory of a campaign outside the
+ * project, and every part of the way to the registration below the repository's common directory. It also deletes a
+ * worktree's files and its registrations itself, without following any link among them. {@code git worktree remove}
+ * would open the worktree again by its path, and {@code git worktree prune} deletes the content of each folder that a
+ * link among the registrations leads to. Only a registration of the campaign's own worktree is removed, so a
+ * registration of another worktree stays, also while its folder is missing. {@code git worktree add} opens its paths by
+ * name, so Git follows a link that another process puts there after CAT's check.
  * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  */
@@ -124,10 +133,13 @@ public final class GitWorktreeRegistrar implements WorktreeRegistrar
 		Path normalizedCampaign = campaign.toAbsolutePath().normalize();
 		Path worktree = worktreeOf(normalizedCampaign);
 		requireNoLinks(linkFreeRoot(normalizedProject, normalizedCampaign), worktree);
-		Git git = new Git(normalizedProject);
+		Path common = commonDirectory(normalizedProject);
+		requireNoLinks(common, registrationsFolder(common));
 		// A worktree that sandboxed code deleted leaves a registration that makes Git refuse to add it again
-		git.run("worktree", "prune");
-		Files.createDirectories(commonDirectory(normalizedProject).resolve("worktrees"));
+		if (Files.notExists(worktree.resolve(".git"), LinkOption.NOFOLLOW_LINKS))
+			unregister(common, namingRegistrations(common, worktree));
+		Files.createDirectories(registrationsFolder(common));
+		Git git = new Git(normalizedProject);
 		// Git lists a filter that the configuration sets only for linked worktrees inside one of them, so the files are
 		// checked out by a command that runs in the new worktree, where that filter is overridden
 		git.run("worktree", "add", "--no-checkout", "--detach", worktree.toString(), "HEAD");
@@ -148,7 +160,7 @@ public final class GitWorktreeRegistrar implements WorktreeRegistrar
 			// A worktree without its files must not stay registered, as when "worktree add" fails to check them out
 			try
 			{
-				removeWithoutRepair(normalizedProject, normalizedCampaign);
+				remove(normalizedProject, normalizedCampaign);
 			}
 			catch (IOException removalFailure)
 			{
@@ -165,8 +177,7 @@ public final class GitWorktreeRegistrar implements WorktreeRegistrar
 		requireThat(campaign, "campaign").isNotNull();
 		Path normalizedProject = project.toAbsolutePath().normalize();
 		Path normalizedCampaign = campaign.toAbsolutePath().normalize();
-		requireDeletable(normalizedProject, normalizedCampaign);
-		deleteWorktree(normalizedProject, normalizedCampaign);
+		remove(normalizedProject, normalizedCampaign);
 		try
 		{
 			add(normalizedProject, normalizedCampaign);
@@ -186,34 +197,12 @@ public final class GitWorktreeRegistrar implements WorktreeRegistrar
 		Path normalizedProject = project.toAbsolutePath().normalize();
 		Path normalizedCampaign = campaign.toAbsolutePath().normalize();
 		requireDeletable(normalizedProject, normalizedCampaign);
-		// In a copied project, the registration names the original project's worktree, so Git's prune keeps it until the
-		// links name this worktree
-		if (Files.isRegularFile(worktreeOf(normalizedCampaign).resolve(".git"), LinkOption.NOFOLLOW_LINKS))
-			repair(normalizedProject, normalizedCampaign);
-		deleteAndPrune(normalizedProject, normalizedCampaign);
-	}
-
-	/**
-	 * Removes a campaign's worktree as {@link #remove(Path, Path)} does, but writes into neither the worktree nor a
-	 * registration to repair their links first: for a removal that no command asked for, such as that of an old
-	 * session. Git keeps a registration of the project's repository that names another worktree that exists, such as
-	 * that of the original project in a copied one.
-	 *
-	 * @param project  the project, which is the top-level directory of its repository
-	 * @param campaign the campaign directory
-	 * @throws NullPointerException     if any argument is null
-	 * @throws WorktreeRefusedException if a link stands on the way to the worktree or its registration is locked, in
-	 *                                  which case nothing is changed
-	 * @throws IOException              if the worktree cannot be deleted or Git fails
-	 */
-	public void removeWithoutRepair(Path project, Path campaign) throws IOException
-	{
-		requireThat(project, "project").isNotNull();
-		requireThat(campaign, "campaign").isNotNull();
-		Path normalizedProject = project.toAbsolutePath().normalize();
-		Path normalizedCampaign = campaign.toAbsolutePath().normalize();
-		requireDeletable(normalizedProject, normalizedCampaign);
-		deleteAndPrune(normalizedProject, normalizedCampaign);
+		Path common = commonDirectory(normalizedProject);
+		// Found before the worktree is deleted, while its ".git" file still tells which registration is its own
+		Set<Path> registrations = ownRegistrations(normalizedProject, normalizedCampaign, common);
+		new LinkFreeFolder(linkFreeRoot(normalizedProject, normalizedCampaign), replacer).
+			deleteRecursively(worktreeOf(normalizedCampaign));
+		unregister(common, registrations);
 	}
 
 	@Override
@@ -257,18 +246,87 @@ public final class GitWorktreeRegistrar implements WorktreeRegistrar
 	}
 
 	/**
+	 * Returns the folder that holds the registrations of a repository's linked worktrees.
+	 *
+	 * @param common the repository's common directory
+	 * @return the folder
+	 */
+	private static Path registrationsFolder(Path common)
+	{
+		return common.resolve("worktrees");
+	}
+
+	/**
+	 * Returns the registrations that name a campaign's worktree, whether or not the worktree exists. A locked one is left
+	 * out, as Git keeps it.
+	 *
+	 * @param common   the common directory of the project's repository, below which no link stands on the way to the
+	 *                 folder of registrations
+	 * @param worktree the normalized absolute worktree, on the way to which no link stands below the project
+	 * @return the registrations' directories
+	 * @throws IOException if the registrations cannot be listed or read
+	 */
+	private static List<Path> namingRegistrations(Path common, Path worktree) throws IOException
+	{
+		Path folder = registrationsFolder(common);
+		if (!Files.isDirectory(folder, LinkOption.NOFOLLOW_LINKS))
+			return List.of();
+		// The ".git" file is compared by its name, so a link in its place does not stand for another worktree's file
+		Path dotGit = RealPaths.resolve(worktree).resolve(".git");
+		List<Path> naming = new ArrayList<>();
+		try (DirectoryStream<Path> registrations = Files.newDirectoryStream(folder))
+		{
+			for (Path registration : registrations)
+			{
+				Optional<Path> backlink = Links.linkedPath(registration.resolve("gitdir"), "", registration);
+				if (backlink.isEmpty() || !backlink.get().endsWith(".git"))
+					continue;
+				Path parent = backlink.get().getParent();
+				if (parent != null && RealPaths.resolve(parent).resolve(".git").equals(dotGit) &&
+					Files.notExists(registration.resolve("locked"), LinkOption.NOFOLLOW_LINKS))
+				{
+					naming.add(registration);
+				}
+			}
+		}
+		return naming;
+	}
+
+	/**
+	 * Returns the registrations of a campaign's worktree: those that name it, and the one that only its {@code .git}
+	 * file names but that a repair would give it, as in a copied project.
+	 *
+	 * @param project  the normalized absolute project
+	 * @param campaign the normalized absolute campaign directory, whose worktree may be deleted
+	 * @param common   the common directory of the project's repository
+	 * @return the registrations' directories
+	 * @throws IOException if Git fails or a registration cannot be read
+	 */
+	private static Set<Path> ownRegistrations(Path project, Path campaign, Path common) throws IOException
+	{
+		Set<Path> registrations = new LinkedHashSet<>(namingRegistrations(common, worktreeOf(campaign)));
+		Optional<Links> links = Links.read(project, campaign);
+		if (links.isPresent() && links.get().isRepairable(project))
+			registrations.add(links.get().registration());
+		return registrations;
+	}
+
+	/**
 	 * Refuses to delete a campaign's worktree through a link, or while the worktree's registration is locked, which
 	 * tells Git to keep the worktree.
 	 *
 	 * @param project  the normalized absolute project
 	 * @param campaign the normalized absolute campaign directory
-	 * @throws WorktreeRefusedException if a link stands on the way to the worktree or its registration is locked
+	 * @throws WorktreeRefusedException if a link stands on the way to the worktree or the repository's registrations, or
+	 *                                  the worktree's registration is locked
 	 * @throws IOException              if Git fails or a link cannot be read
 	 */
 	private static void requireDeletable(Path project, Path campaign) throws IOException
 	{
 		Path worktree = worktreeOf(campaign);
 		requireNoLinks(linkFreeRoot(project, campaign), worktree);
+		Path common = commonDirectory(project);
+		requireNoLinks(common, registrationsFolder(common));
 		Optional<Links> read = Links.read(project, campaign);
 		if (read.isEmpty())
 			return;
@@ -285,28 +343,17 @@ public final class GitWorktreeRegistrar implements WorktreeRegistrar
 	}
 
 	/**
-	 * Deletes a campaign's worktree, then prunes the registrations of worktrees that are gone.
+	 * Removes registrations of worktrees, following no link.
 	 *
-	 * @param project  the normalized absolute project
-	 * @param campaign the normalized absolute campaign directory
-	 * @throws IOException if the worktree cannot be deleted or Git fails
+	 * @param common        the common directory of the project's repository
+	 * @param registrations the registrations' directories, each directly in the folder of registrations
+	 * @throws IOException if a registration cannot be deleted, or another process puts a link in the way
 	 */
-	private void deleteAndPrune(Path project, Path campaign) throws IOException
+	private void unregister(Path common, Collection<Path> registrations) throws IOException
 	{
-		deleteWorktree(project, campaign);
-		new Git(project).run("worktree", "prune");
-	}
-
-	/**
-	 * Deletes a campaign's worktree, following no link among its files.
-	 *
-	 * @param project  the normalized absolute project
-	 * @param campaign the normalized absolute campaign directory
-	 * @throws IOException if the worktree cannot be deleted, or another process puts a link in the way
-	 */
-	private void deleteWorktree(Path project, Path campaign) throws IOException
-	{
-		new LinkFreeFolder(linkFreeRoot(project, campaign), replacer).deleteRecursively(worktreeOf(campaign));
+		LinkFreeFolder folder = new LinkFreeFolder(common, replacer);
+		for (Path registration : registrations)
+			folder.deleteRecursively(registration);
 	}
 
 	/**
@@ -317,7 +364,8 @@ public final class GitWorktreeRegistrar implements WorktreeRegistrar
 	 * @param afterRead runs after the links are read, when they name a registration of the project's repository
 	 * @return {@code true} if the worktree's links are intact on return
 	 * @throws NullPointerException     if any argument is null
-	 * @throws WorktreeRefusedException if a link stands on the way to the worktree's {@code .git} file
+	 * @throws WorktreeRefusedException if a link stands on the way to the worktree's {@code .git} file or its
+	 *                                  registration
 	 * @throws IOException              if the links cannot be repaired
 	 */
 	private boolean repair(Path project, Path campaign, Runnable afterRead) throws IOException
@@ -337,6 +385,7 @@ public final class GitWorktreeRegistrar implements WorktreeRegistrar
 		afterRead.run();
 		// Reading the links runs Git, which gives another process time to put a link in the way
 		requireNoLinks(root, dotGit);
+		requireNoLinks(links.common(), links.registration());
 		if (links.isIntact())
 			return true;
 		if (!links.isRepairable(normalizedProject))
@@ -393,7 +442,7 @@ public final class GitWorktreeRegistrar implements WorktreeRegistrar
 				return Optional.empty();
 			// Git names a registration after the worktree's directory, and the copied registration keeps its name
 			Path common = commonDirectory(project);
-			Path registration = common.resolve("worktrees").resolve(name.toString());
+			Path registration = registrationsFolder(common).resolve(name.toString());
 			if (!Files.isRegularFile(registration.resolve("HEAD"), LinkOption.NOFOLLOW_LINKS))
 				return Optional.empty();
 			return Optional.of(new Links(dotGit, named.get(), common, registration,

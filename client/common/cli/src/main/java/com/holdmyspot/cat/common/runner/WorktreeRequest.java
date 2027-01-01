@@ -169,11 +169,11 @@ public record WorktreeRequest(Operation operation, String campaign)
 	public enum Operation
 	{
 		/**
-		 * Prunes the registrations of worktrees that are gone, then adds the worktree.
+		 * Adds the worktree.
 		 */
 		ADD,
 		/**
-		 * Deletes the worktree, prunes and adds it again.
+		 * Deletes the worktree and adds it again.
 		 */
 		RECREATE,
 		/**

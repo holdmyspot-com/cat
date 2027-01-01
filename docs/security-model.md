@@ -418,16 +418,23 @@ CAT also deletes files below the project: when a session starts, the folders of 
 longer keeps, with the worktrees of their prompt optimizer campaigns; when a Claude Code session ends, its rules files;
 a campaign's worktree that a command removes or creates again; and the outputs that it saved for a Codex agent. A link
 could send a deletion elsewhere: if the `temp` folder of an earlier session led to your home folder, a removal of that
-session's folder that followed the link would delete your files. CAT deletes nothing behind a link in the project:
+session's folder that followed the link would delete your files. When it makes these removals, CAT deletes nothing
+behind a link in the project:
 
 | What CAT finds | What it does |
 | --- | --- |
-| A link on the way to a campaign's worktree, such as a `worktree` folder that is a link to another worktree | Creates, removes and repairs no worktree through it, and names the link. It keeps the folder of an earlier session that holds such a worktree. |
+| A link on the way to a campaign's worktree, such as a `worktree` folder that is a link to another worktree, or to the repository's worktree registrations, such as a `.git/worktrees` folder that is a link | Creates, removes and repairs no worktree through it, and names the link. It keeps the folder of an earlier session that holds such a worktree. |
 | Another link where a file or folder that it deletes belongs, or inside a folder that it deletes | Deletes the link itself and leaves what the link led to unchanged. |
 | Another link on the way to a file or folder that it is to delete | Deletes nothing through it and names the link. |
 
 A hook that deletes an earlier session's folder or a session's rules files writes what it could not delete to its error
 output.
+
+CAT removes a campaign worktree's registration itself and never runs `git worktree prune`, which deletes the content of
+a folder that a link in `.git/worktrees` leads to. CAT therefore leaves the registrations of your other worktrees in
+place, also while such a worktree's folder is missing. `git gc`, which Git can also start on its own after commands such
+as `git commit`, runs that prune, so a link that a session puts into `.git/worktrees` can still make your own Git
+commands delete files elsewhere.
 
 On Linux, CAT creates, moves and deletes files relative to the folders that it checked and holds open, so a folder that
 another process swaps for a link after the check receives nothing and loses nothing. A swap while CAT creates a folder

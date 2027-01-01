@@ -399,7 +399,7 @@ public final class Fork implements ForkView
 	 * @param base      the base worktree
 	 * @param campaign  the campaign storage directory
 	 * @param replacer  replaces the fork's stored participant selection
-	 * @param registrar deletes, prunes and adds the optimization worktree's registration with the base's repository
+	 * @param registrar recreates the optimization worktree and its registration with the base's repository
 	 * @return the fork, which reports no notice about the base's {@code .gitignore}
 	 * @throws NullPointerException     if any of the arguments are null
 	 * @throws WorkspaceException       if the campaign holds no recorded fork, in which case no worktree is created

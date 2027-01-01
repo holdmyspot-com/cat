@@ -1024,7 +1024,7 @@ public final class SessionDirectory
 	public void sweep(Instant now, PrintStream error)
 	{
 		GitWorktreeRegistrar registrar = new GitWorktreeRegistrar(FileReplacer.retrying(waiting));
-		sweep(now, error, registrar::removeWithoutRepair, this::removeDirectory);
+		sweep(now, error, registrar::remove, this::removeDirectory);
 	}
 
 	/**
