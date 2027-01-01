@@ -1959,6 +1959,15 @@ included. `start` checks the same before
 creating anything, and its clean-base check accepts a base whose only change is those lines, so campaign files never
 make the base worktree dirty.
 
+**Links.** A session that runs in the sandbox can plant a link in its project, and hooks run outside the sandbox. A hook therefore creates and changes files in a project only in the real `.cat/sessions/<session-id>/` folder and the project's `.gitignore`, and Codex's hook also records a cut in the user's temporary folder:
+- A `.cat` or `.cat/sessions` that is a link is refused as a home-folder project is: CAT is not active, and it names the link and the remedy.
+- Any other link where a folder or file of the session belongs is removed, what it led to is left unchanged, and the user is told.
+- A file of the session that is also another file (a hard link) is replaced, never written into. On Linux and macOS the marker is readable and writable by its owner only. An existing marker is never replaced, though two first creations at the same moment may replace each other's.
+- `.gitignore` is never written into: CAT moves over it a new file that holds the old content and the added lines under the old permissions. A linked or hard-linked `.gitignore` is left unchanged, and the user is given the line to add.
+- The cut record in the temporary folder is not created when a link on the way to that folder lies in a folder that the user can write, and the hook says so.
+
+A removed or refused link is named in the field of the hook's output that the harness shows to the user. Claude Code's SessionEnd hook has no such field and writes it to standard error. Every CAT command that opens a session directory names a removed link with its diagnostics. Where CAT reaches files by path, as on Windows, a folder swapped for a link and back more than once during one write can still receive content. This covers what hooks create and change, not what CAT deletes, nor the empty file with which Codex records that it deleted a saved output.
+
 A campaign whose prompt certification attempt ends `prompt certified` cleans up after itself once it no longer needs its files: when
 the delivery of the prompt certified candidate completes and is verified ([§4.7](#47-delivery)), or when the user keeps the
 incumbent instead of accepting a regression ([§2.8](#28-decision-table)). CAT then removes the optimization worktree,
