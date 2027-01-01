@@ -1112,6 +1112,235 @@ public final class CodexHarnessHomeLaunchTest
 	}
 
 	/**
+	 * Returns the places where a session's project repository can hold a file that the session's commands added.
+	 *
+	 * @return for each case, where the repository holds the file and the words with which a refusal says so
+	 */
+	@DataProvider
+	public static Object[][] addedFilePlaces()
+	{
+		return new Object[][]
+			{
+				{Holding.EARLIER_COMMIT, "in a commit"},
+				{Holding.INDEX, "staged"}
+			};
+	}
+
+	/**
+	 * Verifies that a sandboxed resume is refused whose token command names by its absolute path a key file that a
+	 * session without a sandbox, started with the file's relative path, put in its project repository, although no copy
+	 * of the session holds the file any more.
+	 *
+	 * @param holding what the session's commands do to the repository
+	 * @param where   the words with which the refusal says where the file is
+	 * @throws IOException if a fixture cannot be created or a launch fails
+	 */
+	@Test(dataProvider = "addedFilePlaces", timeOut = 60_000)
+	public void resumeRefusesHeldKeyCopy(Holding holding, String where) throws IOException
+	{
+		try (Launch launch = new Launch();
+			TemporaryDirectories cleanup = new TemporaryDirectories();
+			CodexLoginService service = CodexLoginServices.start(cleanup, new CodexLoginServices.Keyring(null)))
+		{
+			launch.loginService = service;
+			// A session that runs in a harness home keeps no configuration that a sandboxed resume could continue from
+			launch.unsandboxedInOwnHome = true;
+			launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+			launch.sourceHome = CodexSourceHomes.create(launch.root, "agent-home");
+			Path codexFolder = launch.sourceHome.resolve(".codex");
+			Path key = CodexSourceHomes.secret(launch.project.resolve("relative.key"));
+			CodexSourceHomes.configuration(codexFolder, tokenConfiguration("relative.key", launch.project));
+			Path workspace = Files.createDirectories(launch.root.resolve("workspace"));
+			Path sessionDirectory = startResumable(launch, workspace);
+			Path project = sessionDirectory.resolve("project");
+			GitWorkTrees.hold(project, "relative.key", holding);
+			Files.delete(project.resolve("relative.key"));
+			Files.delete(sessionDirectory.resolve("initial-project/relative.key"));
+
+			launch.sandboxed = true;
+			CodexSourceHomes.configuration(codexFolder, tokenConfiguration(key.toString(), launch.project));
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+				() -> launch.start(launch.fakeCodex(true), workspace));
+			// The refused launch leaves its login open, which can end only while the login service still runs
+			launch.login.close();
+
+			requireThat(refusal.getMessage(), "message").contains(key.toString()).contains(where);
+		}
+	}
+
+	/**
+	 * Verifies that a resume goes ahead whose token command names a key file whose copy the start removed, also when the
+	 * session has since committed and staged its own file at that place.
+	 *
+	 * @throws IOException if a fixture cannot be created or a launch fails
+	 */
+	@Test(timeOut = 60_000)
+	public void resumeKeepsKeyRemovedAtStart() throws IOException
+	{
+		try (Launch launch = new Launch();
+			TemporaryDirectories cleanup = new TemporaryDirectories();
+			CodexLoginService service = CodexLoginServices.start(cleanup, new CodexLoginServices.Keyring(null)))
+		{
+			launch.sandboxed = true;
+			launch.loginService = service;
+			launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+			launch.sourceHome = CodexSourceHomes.create(launch.root, "agent-home");
+			Path key = CodexSourceHomes.secret(launch.project.resolve("later.key"));
+			CodexSourceHomes.configuration(launch.sourceHome.resolve(".codex"),
+				tokenConfiguration(key.toString(), launch.project));
+			Path workspace = Files.createDirectories(launch.root.resolve("workspace"));
+			Path project = startResumable(launch, workspace).resolve("project");
+			holdOwnFile(project, "later.key");
+
+			try (LiveNestedSession _ = launch.start(launch.fakeCodex(true), workspace))
+			{
+				requireThat(new Git(project).run("show", ":later.key"), "staged").contains("staged own file");
+			}
+		}
+	}
+
+	/**
+	 * Verifies that a resume goes ahead whose {@code --deny-read} names the folder of a file that the start's
+	 * {@code --deny-read} left out, also when the session has since committed and staged its own file at that file's
+	 * place. The test removes the folder from both copies, because a folder in a copy at a newly denied place refuses
+	 * the resume.
+	 *
+	 * @throws IOException if a fixture cannot be created or a launch fails
+	 */
+	@Test(timeOut = 60_000)
+	public void resumeKeepsNamedPathLeftOut() throws IOException
+	{
+		try (Launch launch = new Launch())
+		{
+			launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+			Path workspace = Files.createDirectories(launch.root.resolve("workspace"));
+			Path notes = Files.createDirectories(launch.project.resolve("notes"));
+			Path denied = Files.writeString(notes.resolve("private.txt"), "the source's notes");
+			launch.deniedReads = List.of(denied);
+			Path project = startResumable(launch, workspace).resolve("project");
+			holdOwnFile(project, "notes/private.txt");
+			Files.delete(project.resolve("notes/private.txt"));
+			Files.delete(project.resolve("notes"));
+			// A folder that a copy still holds, even an empty one, refuses the resume that denies it
+			Files.delete(project.resolveSibling("initial-project").resolve("notes"));
+
+			launch.deniedReads = List.of(notes);
+
+			try (LiveNestedSession _ = launch.start(launch.fakeCodex(true), workspace))
+			{
+				requireThat(new Git(project).run("show", ":notes/private.txt"), "staged").contains("staged own file");
+			}
+		}
+	}
+
+	/**
+	 * Returns ways in which the history of a session's project repository can become unreadable.
+	 *
+	 * @return the ways
+	 */
+	@DataProvider
+	public static Object[][] unreadableHistories()
+	{
+		return new Object[][]{{"missing_objects"}, {"unreadable_head_reflog"}};
+	}
+
+	/**
+	 * Verifies that a resume whose token command first names a key file in the project is refused when CAT cannot read
+	 * the history of the session's project repository, and says that the session can be resumed once it is repaired.
+	 *
+	 * @param damage what keeps the history from being read
+	 * @throws IOException if a fixture cannot be created or a launch fails
+	 */
+	@Test(dataProvider = "unreadableHistories", timeOut = 60_000)
+	public void resumeRefusesUnreadableHistory(String damage) throws IOException
+	{
+		try (Launch launch = new Launch();
+			TemporaryDirectories cleanup = new TemporaryDirectories();
+			CodexLoginService service = CodexLoginServices.start(cleanup, new CodexLoginServices.Keyring(null)))
+		{
+			launch.sandboxed = true;
+			launch.loginService = service;
+			launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+			launch.sourceHome = CodexSourceHomes.create(launch.root, "agent-home");
+			Path codexFolder = launch.sourceHome.resolve(".codex");
+			Files.writeString(launch.project.resolve(".gitignore"), "later.key\n");
+			Path key = CodexSourceHomes.secret(launch.project.resolve("later.key"));
+			CodexSourceHomes.configuration(codexFolder, tokenConfiguration(
+				CodexSourceHomes.secret(launch.root.resolve("outside.key")).toString(), launch.project));
+			Path workspace = Files.createDirectories(launch.root.resolve("workspace"));
+			Path repository = startResumable(launch, workspace).resolve("project/.git");
+			CodexSourceHomes.configuration(codexFolder, tokenConfiguration(key.toString(), launch.project));
+			Path damaged = repository.resolve("logs/HEAD");
+			if (damage.equals("missing_objects"))
+				damaged = repository.resolve("objects");
+			Set<PosixFilePermission> originalMode = Files.getPosixFilePermissions(damaged);
+			if (damage.equals("missing_objects"))
+				deleteFiles(damaged);
+			else
+			{
+				Files.setPosixFilePermissions(damaged, Set.of());
+				if (Files.isReadable(damaged))
+				{
+					requireThat(Files.getPosixFilePermissions(damaged), "damagedMode").isEmpty();
+					throw new SkipException("This user reads what a mode grants no read access to");
+				}
+			}
+			try
+			{
+				SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+					() -> launch.start(launch.fakeCodex(true), workspace));
+				// The refused launch leaves its login open, which can end only while the login service still runs
+				launch.login.close();
+
+				requireThat(refusal.getMessage(), "message").contains("Cannot tell").contains(key.toString()).
+					contains("The session can be resumed once");
+			}
+			finally
+			{
+				Files.setPosixFilePermissions(damaged, originalMode);
+			}
+		}
+	}
+
+	/**
+	 * Verifies that a resume is refused whose token command first names a key file whose content the session's project
+	 * repository holds under another name.
+	 *
+	 * @throws IOException if a fixture cannot be created or a launch fails
+	 */
+	@Test(timeOut = 60_000)
+	public void resumeRefusesKeyContent() throws IOException
+	{
+		try (Launch launch = new Launch();
+			TemporaryDirectories cleanup = new TemporaryDirectories();
+			CodexLoginService service = CodexLoginServices.start(cleanup, new CodexLoginServices.Keyring(null)))
+		{
+			launch.sandboxed = true;
+			launch.loginService = service;
+			launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+			launch.sourceHome = CodexSourceHomes.create(launch.root, "agent-home");
+			Path codexFolder = launch.sourceHome.resolve(".codex");
+			Files.writeString(launch.project.resolve(".gitignore"), "later.key\n");
+			Path key = CodexSourceHomes.secret(launch.project.resolve("later.key"));
+			CodexSourceHomes.configuration(codexFolder, tokenConfiguration(
+				CodexSourceHomes.secret(launch.root.resolve("outside.key")).toString(), launch.project));
+			Path workspace = Files.createDirectories(launch.root.resolve("workspace"));
+			Path project = startResumable(launch, workspace).resolve("project");
+			Files.writeString(project.resolve("notes.txt"), Files.readString(key));
+			new Git(project).run("add", "--", "notes.txt");
+
+			CodexSourceHomes.configuration(codexFolder, tokenConfiguration(key.toString(), launch.project));
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+				() -> launch.start(launch.fakeCodex(true), workspace));
+			// The refused launch leaves its login open, which can end only while the login service still runs
+			launch.login.close();
+
+			requireThat(refusal.getMessage(), "message").contains(key.toString()).
+				contains("holds its content in its project's repository");
+		}
+	}
+
+	/**
 	 * Returns whether the caller's command search path has bubblewrap.
 	 *
 	 * @return the two answers
@@ -3343,6 +3572,63 @@ public final class CodexHarnessHomeLaunchTest
 		Launch.endOwner(sessionDirectory);
 		launch.resumedSession = THREAD;
 		return sessionDirectory;
+	}
+
+	/**
+	 * Returns a Codex configuration whose token command prints a key file.
+	 *
+	 * @param key    the key file, as the command names it
+	 * @param folder the folder that the command runs in
+	 * @return the configuration
+	 */
+	private static String tokenConfiguration(String key, Path folder)
+	{
+		return """
+			model_provider = "gateway"
+			[model_providers.gateway]
+			base_url = "https://gateway.example/v1"
+			[model_providers.gateway.auth]
+			command = "cat"
+			args = ["%s"]
+			cwd = "%s"
+			""".formatted(key, folder);
+	}
+
+	/**
+	 * Writes the session's own file at a place in its project, commits it, and then stages a changed version of it.
+	 *
+	 * @param project the session's project
+	 * @param file    the file, relative to the project
+	 * @throws IOException if the file cannot be written or Git fails
+	 */
+	private static void holdOwnFile(Path project, String file) throws IOException
+	{
+		Path own = project.resolve(file);
+		Files.createDirectories(own.getParent());
+		Files.writeString(own, "committed own file");
+		Git git = new Git(project);
+		git.run("add", "--force", "--", file);
+		git.run("-c", "user.name=test", "-c", "user.email=test@example.com", "-c", "commit.gpgSign=false", "commit",
+			"--quiet", "--message", "own file");
+		Files.writeString(own, "staged own file");
+		git.run("add", "--force", "--", file);
+	}
+
+	/**
+	 * Deletes every file below a folder.
+	 *
+	 * @param folder the folder
+	 * @throws IOException if a file cannot be deleted
+	 */
+	private static void deleteFiles(Path folder) throws IOException
+	{
+		List<Path> files;
+		try (Stream<Path> entries = Files.walk(folder))
+		{
+			files = entries.filter(Files::isRegularFile).toList();
+		}
+		for (Path file : files)
+			Files.delete(file);
 	}
 
 	/**

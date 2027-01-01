@@ -431,7 +431,8 @@ final class RepositoryPrograms
 	}
 
 	/**
-	 * Creates a Git command that inspects the repository of a command, with that command's folder and environment.
+	 * Creates a Git command that inspects the repository of a command, with that command's folder, environment and the
+	 * repository and work tree that its {@code --git-dir=} and {@code --work-tree=} options name.
 	 *
 	 * @param command   the command that will run
 	 * @param settings  the Git program and the settings of the inspection
@@ -441,6 +442,13 @@ final class RepositoryPrograms
 	private static ProcessBuilder inspection(ProcessBuilder command, List<String> settings, String... arguments)
 	{
 		List<String> words = new ArrayList<>(settings);
+		List<String> original = command.command();
+		// The options name the repository that the command reads, which its folder need not hold
+		for (String option : original.subList(1, findSubcommand(original)))
+		{
+			if (option.startsWith("--git-dir=") || option.startsWith("--work-tree="))
+				words.add(option);
+		}
 		words.addAll(List.of(arguments));
 		ProcessBuilder builder = new ProcessBuilder(words).directory(command.directory());
 		builder.environment().clear();
@@ -467,7 +475,7 @@ final class RepositoryPrograms
 			Future<String> error = errorReader.submit(() -> readError(process.getErrorStream()));
 			try (InputStream output = process.getInputStream())
 			{
-				splitRecords(output, consumer);
+				splitRecords(output, (byte) 0, consumer);
 			}
 			int status = process.waitFor();
 			if (!successStatuses.contains(status))
@@ -488,13 +496,15 @@ final class RepositoryPrograms
 	}
 
 	/**
-	 * Gives each record of a stream that a NUL byte ends to a consumer, holding one record at a time.
+	 * Gives each record of a stream that a terminating byte ends to a consumer, holding one record at a time. Bytes
+	 * after the last terminating byte are not a record.
 	 *
-	 * @param input    the stream
-	 * @param consumer receives each record without its NUL byte
-	 * @throws IOException if the stream cannot be read, a record is too long, or the consumer fails
+	 * @param input      the stream
+	 * @param terminator the byte that ends each record
+	 * @param consumer   receives each record without its terminating byte
+	 * @throws IOException if the stream cannot be read, a record is longer than 64 KiB, or the consumer fails
 	 */
-	private static void splitRecords(InputStream input, RecordConsumer consumer) throws IOException
+	static void splitRecords(InputStream input, byte terminator, RecordConsumer consumer) throws IOException
 	{
 		ByteArrayOutputStream record = new ByteArrayOutputStream();
 		byte[] buffer = new byte[8 * 1024];
@@ -504,7 +514,7 @@ final class RepositoryPrograms
 			int start = 0;
 			for (int i = 0; i < count; ++i)
 			{
-				if (buffer[i] != 0)
+				if (buffer[i] != terminator)
 					continue;
 				record.write(buffer, start, i - start);
 				consumer.accept(record.toByteArray());
@@ -570,7 +580,7 @@ final class RepositoryPrograms
 	 * Receives the records of an inspection's output.
 	 */
 	@FunctionalInterface
-	private interface RecordConsumer
+	interface RecordConsumer
 	{
 		/**
 		 * Receives one record.

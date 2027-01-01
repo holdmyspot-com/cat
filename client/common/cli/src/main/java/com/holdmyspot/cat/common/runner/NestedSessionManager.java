@@ -15,6 +15,7 @@ import static java.nio.file.attribute.PosixFilePermission.OWNER_READ;
 import static java.nio.file.attribute.PosixFilePermission.OWNER_WRITE;
 
 import com.holdmyspot.cat.common.ExecutableFiles;
+import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.FileLocks;
 import com.holdmyspot.cat.common.FileReplacer;
 import com.holdmyspot.cat.common.ExclusiveFileLock;
@@ -137,12 +138,12 @@ public final class NestedSessionManager
 	 */
 	private static final String HIDDEN_FILES_FILE = "hidden-files.json";
 	/**
-	 * The file of a nested session's control folder that names the places of the files that the session's start withheld
-	 * from the repository of its project, as {@link #recordHiddenAtStart} finds them, in the form of
-	 * {@link #HIDDEN_FILES_FILE}, with each path relative to the session's project. A resume does not count what a commit
-	 * or an index of that repository holds at such a place as a denied file.
+	 * The file of a nested session's control folder that names the files whose copies the session's start removed from
+	 * its project, as {@link #recordRemovedAtStart} receives them, in the form of {@link #HIDDEN_FILES_FILE}, with each
+	 * path relative to the session's project. A resume does not count what a commit or an index of the project's
+	 * repository holds at such a place as a denied file.
 	 */
-	private static final String HIDDEN_AT_START_FILE = "hidden-at-start.json";
+	private static final String REMOVED_AT_START_FILE = "removed-at-start.json";
 	/**
 	 * The file of a nested session's control folder that names the denied paths that the copy of its project left out,
 	 * as a JSON object with a {@code format_version} of {@code 1} and the array {@code paths}. Each path is relative to
@@ -1408,12 +1409,18 @@ public final class NestedSessionManager
 
 	/**
 	 * Refuses to resume a nested session if the repository of its project holds a file that the resume denies reading,
-	 * so that the session's commands cannot read the file from that repository. It searches every commit that
-	 * {@code HEAD}, a ref or a reflog entry reaches, and every index, those of linked worktrees included, at the place
-	 * that the file has in the project, in the workspace or in the session's project itself. A denied folder covers the
-	 * files below it. A file that the session's start withheld does not count, whatever the session has since committed
-	 * or staged at its place, and neither does one that the copy of its folder never takes. A file need not exist.
-	 * Content that the repository holds at another path is not found.
+	 * so that the session's commands cannot read the file from that repository. It searches the repository only when the
+	 * resume newly denies a path that lies in the project, the workspace or the session's project: one that the
+	 * session's start did not withhold there. It then searches every commit that the repository's object store holds,
+	 * whether or not a ref reaches it, and every index, those of linked worktrees included, at the place that the file
+	 * has in the project, in the workspace or in the session's project. A denied folder covers the files below it, a
+	 * file need not exist, and on macOS and Windows a place covers names that differ only in letter case. It also refuses
+	 * if the object store holds the content of a denied file that still exists, under any name.
+	 * <p>
+	 * A file whose copy the session's start removed does not count, whatever the session has since committed or staged at
+	 * its place, and neither does one that the copy of its folder never takes. A copy that the start kept in the project
+	 * counts, even if the first commit leaves it out. Content that no commit or index entry lists at a denied place, and
+	 * whose file has since changed, is not found.
 	 *
 	 * @param nestedSession     the nested session, which no runner changes during this method
 	 * @param project           the folder that the nested session's project was copied from
@@ -1423,7 +1430,8 @@ public final class NestedSessionManager
 	 * @param parentEnvironment the environment resolved by the production entry point
 	 * @param executables       runs Git
 	 * @throws NullPointerException    if any of the arguments other than {@code workspace} is null
-	 * @throws SessionRefusedException if the repository holds such a file, or cannot be read
+	 * @throws SessionRefusedException if the repository holds such a file or such content, or cannot be searched
+	 *                                 completely within {@link SessionRepositorySearch#TIME_LIMIT}
 	 * @throws IOException             if a path or a record of what the start withheld cannot be read
 	 */
 	public void requireDeniedNotInRepository(NestedSession nestedSession, Path project, Path workspace,
@@ -1439,17 +1447,17 @@ public final class NestedSessionManager
 
 		Path folder = nestedSession.directory();
 		Path control = folder.resolve(CONTROL_DIRECTORY);
-		List<Path> hidden = readRecordedPaths(control.resolve(HIDDEN_AT_START_FILE), "files hidden at start");
+		List<Path> removed = readRecordedPaths(control.resolve(REMOVED_AT_START_FILE), "files removed at start");
 		List<Path> projectLeftOut = readRecordedPaths(control.resolve(LEFT_OUT_PROJECT_FILE), "left-out paths");
 		List<Path> workspaceLeftOut = readRecordedPaths(control.resolve(LEFT_OUT_WORKSPACE_FILE), "left-out paths");
 		List<Path> denied = Stream.concat(namedReads.stream(), loginFiles.stream()).toList();
 
 		List<RepositoryPlace> places = new ArrayList<>(findRepositoryPlaces(findProjectSource(project),
-			Stream.concat(hidden.stream(), projectLeftOut.stream()).toList(), denied));
+			Stream.concat(removed.stream(), projectLeftOut.stream()).toList(), denied));
 		if (workspace != null)
 		{
 			places.addAll(findRepositoryPlaces(findWorkspaceSource(workspace),
-				Stream.concat(hidden.stream(), workspaceLeftOut.stream()).toList(), denied));
+				Stream.concat(removed.stream(), workspaceLeftOut.stream()).toList(), denied));
 		}
 		// A file can also be named by its path in the session's project, such as a key that only the session holds
 		Path sessionProject = folder.resolve(PROJECT_DIRECTORY);
@@ -1457,20 +1465,27 @@ public final class NestedSessionManager
 		SourceFolder ownProject = new SourceFolder(realProject,
 			List.of(sessionProject.toAbsolutePath().normalize(), realProject), Set.of());
 		places.addAll(findRepositoryPlaces(ownProject,
-			Stream.of(hidden, projectLeftOut, workspaceLeftOut).flatMap(List::stream).toList(), denied));
+			Stream.of(removed, projectLeftOut, workspaceLeftOut).flatMap(List::stream).toList(), denied));
 
-		HarnessProjectRepository.HeldFiles held;
+		SessionRepositorySearch search = new SessionRepositorySearch(sessionProject, folder, parentEnvironment,
+			executables, Platform.current(), SessionRepositorySearch.TIME_LIMIT);
+		SessionRepositorySearch.Findings findings;
 		try
 		{
-			held = HarnessProjectRepository.findHeldFiles(sessionProject, folder, parentEnvironment, executables,
-				places.stream().map(RepositoryPlace::path).distinct().toList());
+			findings = search.find(places.stream().map(RepositoryPlace::path).distinct().toList(), denied,
+				Stream.of(removed, projectLeftOut, workspaceLeftOut).flatMap(List::stream).map(PortablePaths::text).
+					toList());
 		}
 		catch (IOException e)
 		{
-			throw refuseUnsearched(places.getFirst().denied(), e);
+			throw new SessionRefusedException("Cannot tell whether the session already holds " + places.getFirst().denied() +
+				", which the resume denies it reading: " + e.getMessage() + ". The session can be resumed once that is " +
+				"repaired, or start a new session instead.", e);
 		}
-		requireNoneDenied(held.committed(), places, "holds it in a commit of its project's repository");
-		requireNoneDenied(held.staged(), places, "holds it staged in its project's repository");
+		requireNoneDenied(findings.committed(), places, "holds it in a commit of its project's repository");
+		requireNoneDenied(findings.staged(), places, "holds it staged in its project's repository");
+		if (!findings.stored().isEmpty())
+			throw refuseHeld(findings.stored().iterator().next(), "holds its content in its project's repository");
 	}
 
 	/**
@@ -1496,19 +1511,19 @@ public final class NestedSessionManager
 	/**
 	 * Refuses a resume if a file that the session project's repository holds lies at a denied place.
 	 *
-	 * @param files  the files, each relative to the project and written with {@code /}
-	 * @param places the denied places
+	 * @param entries the files that the repository holds at the searched places
+	 * @param places  the denied places
 	 * @param holds  how the session holds such a file, which completes "but the session "
 	 * @throws SessionRefusedException if one of the files lies at one of the places
 	 */
-	private static void requireNoneDenied(Set<String> files, List<RepositoryPlace> places, String holds)
-		throws SessionRefusedException
+	private static void requireNoneDenied(Set<SessionRepositorySearch.HeldEntry> entries, List<RepositoryPlace> places,
+		String holds) throws SessionRefusedException
 	{
-		for (String file : files)
+		for (SessionRepositorySearch.HeldEntry entry : entries)
 		{
 			for (RepositoryPlace place : places)
 			{
-				if (place.covers(file))
+				if (place.covers(entry))
 					throw refuseHeld(place.denied(), holds);
 			}
 		}
@@ -2821,13 +2836,13 @@ public final class NestedSessionManager
 		/**
 		 * Indicates whether a file of the repository is one that the resume denies at this place.
 		 *
-		 * @param file the file, written as {@code path} is
-		 * @return {@code true} if it lies at this place and the start did not withhold it
+		 * @param entry the file that the repository holds, with the searched place that listed it
+		 * @return {@code true} if it was listed at this place and the start did not withhold it
 		 */
-		boolean covers(String file)
+		boolean covers(SessionRepositorySearch.HeldEntry entry)
 		{
-			return HarnessProjectRepository.isAtOrBelow(file, path) &&
-				withheld.stream().noneMatch(start -> HarnessProjectRepository.isAtOrBelow(file, start));
+			return entry.place().equals(path) &&
+				withheld.stream().noneMatch(start -> SessionRepositorySearch.isAtOrBelow(entry.file(), start));
 		}
 	}
 
@@ -3061,11 +3076,12 @@ public final class NestedSessionManager
 	 * @param files         the files and folders whose copies to remove; a whole source folder has none
 	 * @param keptFiles     files whose copies stay, even where one is also a copy of one of {@code files}; a file in the
 	 *                      session's project stays itself
+	 * @return the regular files that this method removed from the session's project, each relative to it
 	 * @throws NullPointerException if any argument is null
 	 * @throws IOException          if the manifest cannot be read, or a folder, a file or a copy cannot be resolved or
 	 *                              removed
 	 */
-	public void removeProjectCopies(NestedSession nestedSession, List<Path> sourceFolders, List<Path> files,
+	public List<Path> removeProjectCopies(NestedSession nestedSession, List<Path> sourceFolders, List<Path> files,
 		List<Path> keptFiles) throws IOException
 	{
 		requireThat(nestedSession, "nestedSession").isNotNull();
@@ -3095,15 +3111,13 @@ public final class NestedSessionManager
 			received.removeAll(keptNames);
 			received.removeIf(name -> !Files.exists(snapshotRoot.resolve(name)));
 			// The project first: the snapshot says which of its entries to remove, until both are gone
-			removeEntries(project, received, keptNames);
+			List<Path> removed = removeEntries(project, received, keptNames);
 			removeEntries(snapshotRoot, received, keptNames);
+			return removed;
 		}
-		else
-		{
-			Set<Path> copied = addFolderContent(project, names);
-			copied.removeAll(keptNames);
-			removeEntries(project, copied, keptNames);
-		}
+		Set<Path> copied = addFolderContent(project, names);
+		copied.removeAll(keptNames);
+		return removeEntries(project, copied, keptNames);
 	}
 
 	/**
@@ -3187,10 +3201,13 @@ public final class NestedSessionManager
 	 * @param root      the real path of the folder
 	 * @param names     the relative paths of the entries to remove
 	 * @param keptNames the relative paths of the entries that stay
+	 * @return the regular files that this method removed, each relative to {@code root}; a file that a link led to is
+	 *         named by the link's path and by its own
 	 * @throws IOException if an entry cannot be resolved or removed
 	 */
-	private static void removeEntries(Path root, Set<Path> names, Set<Path> keptNames) throws IOException
+	private static List<Path> removeEntries(Path root, Set<Path> names, Set<Path> keptNames) throws IOException
 	{
+		List<Path> removed = new ArrayList<>();
 		for (Path name : names)
 		{
 			Path entry = root.resolve(name);
@@ -3200,6 +3217,7 @@ public final class NestedSessionManager
 			boolean isRemovable = copy.startsWith(root) && !keptNames.contains(root.relativize(copy));
 			if (isRemovable)
 			{
+				boolean isFile = Files.isRegularFile(copy);
 				// Windows refuses to delete a file whose read-only attribute the copy took over
 				PortableFiles.clearReadOnly(copy);
 				try
@@ -3210,43 +3228,37 @@ public final class NestedSessionManager
 				{
 					// The folder holds an entry that stays
 				}
+				if (isFile)
+				{
+					removed.add(name);
+					Path target = root.relativize(copy);
+					if (!target.equals(name))
+						removed.add(target);
+				}
 			}
 		}
+		return removed;
 	}
 
 	/**
-	 * Records the places of the files that the start of an owned nested session withheld from the repository of its
-	 * project, so that {@link #requireDeniedNotInRepository} does not take what the session has since committed or staged
-	 * at such a place for a file that the session received. Call it when a session starts, and not when it resumes.
+	 * Records the files whose copies the start of an owned nested session removed from its project, so that
+	 * {@link #requireDeniedNotInRepository} does not take what the session has since committed or staged at such a place
+	 * for a file that the session received. Call it when a session starts, and not when it resumes.
 	 *
-	 * @param nestedSession  the owned nested session
-	 * @param sourceFolders  the folders that the session's project was copied from
-	 * @param removedFiles   the files and folders whose copies {@link #removeProjectCopies} removed; a file need not
-	 *                       exist
-	 * @param excludedCopies the copies that the repository's baseline leaves out; one outside the session's project adds
-	 *                       nothing
+	 * @param nestedSession the owned nested session
+	 * @param removedFiles  the files that {@link #removeProjectCopies} removed from the session's project, each relative
+	 *                      to it
 	 * @throws NullPointerException if any argument is null
-	 * @throws IOException          if a folder or a file cannot be resolved, or the record cannot be written
+	 * @throws IOException          if the record cannot be written
 	 */
-	public void recordHiddenAtStart(NestedSession nestedSession, List<Path> sourceFolders, List<Path> removedFiles,
-		List<Path> excludedCopies) throws IOException
+	public void recordRemovedAtStart(NestedSession nestedSession, List<Path> removedFiles) throws IOException
 	{
 		requireThat(nestedSession, "nestedSession").isNotNull();
-		requireThat(sourceFolders, "sourceFolders").isNotNull();
 		requireThat(removedFiles, "removedFiles").isNotNull();
-		requireThat(excludedCopies, "excludedCopies").isNotNull();
 
-		Path folder = nestedSession.directory();
-		Path project = folder.resolve(PROJECT_DIRECTORY).toRealPath();
-		Set<Path> names = findCopyNames(sourceFolders, removedFiles);
-		for (Path file : excludedCopies)
-		{
-			if (Files.exists(file))
-				addName(names, project, file.toRealPath());
-		}
-
-		Path control = Files.createDirectories(folder.resolve(CONTROL_DIRECTORY));
-		writePathRecord(control.resolve(HIDDEN_AT_START_FILE), names.stream().map(PortablePaths::text).toList());
+		Path control = Files.createDirectories(nestedSession.directory().resolve(CONTROL_DIRECTORY));
+		writePathRecord(control.resolve(REMOVED_AT_START_FILE),
+			removedFiles.stream().map(PortablePaths::text).distinct().toList());
 	}
 
 	/**

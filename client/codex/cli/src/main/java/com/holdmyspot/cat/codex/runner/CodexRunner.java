@@ -559,7 +559,8 @@ public final class CodexRunner
 			List<Path> filesNeedingNoCopy = new ArrayList<>(login.folderLoginFiles());
 			if (!resumes)
 				filesNeedingNoCopy.addAll(login.absoluteKeys());
-			manager.removeProjectCopies(nestedSession, sourceFolders, filesNeedingNoCopy, List.of());
+			List<Path> removedCopies = manager.removeProjectCopies(nestedSession, sourceFolders, filesNeedingNoCopy,
+				List.of());
 			if (!resumes)
 				manager.snapshotProject(nestedSession);
 			Path worktree = nestedSession.directory().resolve("project");
@@ -571,7 +572,7 @@ public final class CodexRunner
 			List<Path> secretCopies = manager.findProjectCopies(nestedSession, sourceFolders, secretFiles);
 			if (!resumes)
 			{
-				manager.recordHiddenAtStart(nestedSession, sourceFolders, filesNeedingNoCopy, secretCopies);
+				manager.recordRemovedAtStart(nestedSession, removedCopies);
 				HarnessProjectRepository.initialize(project, worktree, nestedSession.directory(), environment, executables,
 					stubDirectory, secretCopies);
 			}

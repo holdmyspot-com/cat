@@ -1272,23 +1272,48 @@ session.
 	does not search a project or workspace that no longer exists. When the session's start filtered no Git data and either
 	copy holds such Git data, CAT also refuses a resume that names a path with `--deny-read`, also one outside the project
 	and workspace, and a resume for which CAT itself denies a login file or key file inside the project or workspace,
-	outside the folders that the rule above excepts.
+	outside the folders that the rule above excepts. Such a refusal names the denied path and says to start a new session.
 
 	A resume also keeps the repository that CAT created for the session's project, whose commits and indexes hold files
-	that `git show` prints. CAT therefore refuses a resume that denies a file that this repository holds at the file's
-	place, unless the session's start left the file out of the copies or out of that repository. The denial can be a
-	`--deny-read` of the file or of a folder above it, or CAT's own denial of a login file or key file. For example, when
-	your settings name the project's `later.key` only at the resume and the start committed it, `git show HEAD:later.key`
-	would print it. CAT searches every commit that `HEAD`, a branch or another ref, or a reflog entry reaches, so deleting
-	or changing the file in a later commit does not end the refusal. It also searches the index of the repository and of
-	each linked worktree that the repository records, so a file that the session's commands staged and never committed
-	refuses the resume too. CAT also refuses the resume when it cannot read that whole history and each of those indexes.
+	that `git show` prints. CAT therefore refuses, before the session changes, a resume that denies a file that this
+	repository holds. The denial can be a `--deny-read` of the file or of a folder above it, or CAT's own denial of a
+	login file or key file. For example, when your settings name the project's `later.key` only at the resume and the
+	start committed it, `git show HEAD:later.key` would print it. The refusal names the denied path and says to start a
+	new session.
 
-	Each of these refusals names the denied path and says to start a new session. A resume goes ahead when the start left
-	out what the resume denies, also when the session has since made its own file at that place. It also goes ahead when
-	the copies do not hold the denied path and no commit or index of that repository holds it. CAT looks at the denied
-	path's own place only, so it does not find content that the session holds under another name, such as a renamed copy
-	or a commit of the file at another path, or elsewhere, such as in its conversation.
+	CAT searches the repository only when the resume denies a path in the project, the workspace or the session's project
+	that the start did not withhold there. A resume that newly denies only paths elsewhere, such as a key file in your
+	home folder, is not searched. The search looks in these places:
+	- every commit that the repository's object store holds, whether or not a branch, another ref or a reflog entry
+		reaches it, for a file at the denied path's place;
+	- the index of the repository and of each linked worktree that it records, for a staged file at that place;
+	- the whole object store, for the content that each denied file has at the time of the resume, under any name. A file
+		that holds the same content for another reason, such as a one-line file that the project also commits elsewhere,
+		therefore refuses the resume too.
+
+	On macOS and Windows, a denied place also covers names that differ from it only in the case of ASCII letters. A file
+	does not count when the session's start never copied it, or removed its copy from the session's project, whatever the
+	session has since committed or staged at that place. A copy that the start kept in the session's project counts, also
+	when the first commit leaves it out.
+
+	CAT refuses such a resume when it cannot tell what the repository holds, names what failed, and says that the session
+	can be resumed once that is repaired. This happens when:
+	- anything below the session project's `.git` folder cannot be read, or is a link, a Windows junction or a special
+		file, such as a named pipe;
+	- `.git` holds a `commondir` file, `objects/info/alternates`, a `shallow` file, `info/grafts` or a `modules` folder,
+		with which Git reads files outside `.git` or can miss part of what the repository holds;
+	- the folder of a linked worktree has no `commondir` file that leads to this `.git`, or `.git` records more than 100
+		worktrees;
+	- Git cannot read the history, an index or an object;
+	- the search takes more than 5 minutes.
+
+	A resume goes ahead when the copies do not hold the denied path and the search finds neither a file at its place nor
+	its content. The search does not find:
+	- content that no commit or index lists at the denied place, when the file has since changed or no longer exists, or
+		when Git stored the content with other bytes than the file has, such as with converted line endings;
+	- content that a denied folder reaches only through a link to another folder, unless a commit or index lists it at a
+		place below the denied folder;
+	- what the session holds outside its repository, such as in its conversation.
 - A link in the new session's project that leads to a denied path, or to something inside one, gets no permission. A
 	link to a folder that holds a denied path keeps its permission, and that path stays unreadable.
 - Read-only evidence that is a denied path, or lies inside one, gets no permission, as with `--read-only-evidence` on a

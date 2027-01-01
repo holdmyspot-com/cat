@@ -2384,34 +2384,30 @@ public final class ClaudeHarnessHomeLaunchTest
 	}
 
 	/**
-	 * Returns the forms in which a key helper can name a key file in the project, each with the places where the
-	 * session's project repository can hold the session's own file.
+	 * Returns the places where a session's project repository can hold the session's own file.
 	 *
-	 * @return for each case, the form and the place, {@code index} or {@code commit}
+	 * @return for each case, the place, {@code index} or {@code commit}
 	 */
 	@DataProvider
-	public static Object[][] keyPathForms()
+	public static Object[][] repositoryPlaces()
 	{
 		return new Object[][]
 			{
-				{"absolute", "commit"},
-				{"relative", "commit"},
-				{"absolute", "index"},
-				{"relative", "index"}
+				{"commit"},
+				{"index"}
 			};
 	}
 
 	/**
-	 * Verifies that a resume goes ahead whose login names a key file that the start hid, also when the session has
-	 * since staged or committed its own file at that place.
+	 * Verifies that a resume goes ahead whose login names by its absolute path a key file whose copy the start removed,
+	 * also when the session has since staged or committed its own file at that place.
 	 *
-	 * @param form  whether the key helper names the key file by its absolute or its relative path
 	 * @param place whether the session stages the file or also commits it
 	 * @throws IOException          if a fixture cannot be created or a launch fails
 	 * @throws InterruptedException if the test is interrupted
 	 */
-	@Test(dataProvider = "keyPathForms", timeOut = 60_000)
-	public void resumeKeepsKeyHiddenAtStart(String form, String place) throws IOException, InterruptedException
+	@Test(dataProvider = "repositoryPlaces", timeOut = 60_000)
+	public void resumeKeepsKeyRemovedAtStart(String place) throws IOException, InterruptedException
 	{
 		try (Launch launch = new Launch();
 			TestHarnessRunnerScope scope = new TestHarnessRunnerScope())
@@ -2420,26 +2416,156 @@ public final class ClaudeHarnessHomeLaunchTest
 			Path workspace = Files.createDirectories(launch.root.resolve("workspace"));
 			Path key = SourceHomes.secret(launch.project.resolve("keys/hidden.key"));
 			Path home = SourceHomes.create(launch.root, "helper-home");
-			String settings = switch (form)
-			{
-				case "absolute" -> keyHelperSettings(key);
-				case "relative" -> keyHelperSettings(Path.of("keys/hidden.key"));
-				default -> throw new AssertionError(form);
-			};
-			launch.useSourceHome(scope, home, settings);
-			Path sessionDirectory = startResumable(launch, workspace);
-			Path project = sessionDirectory.resolve("project");
-			Path own = project.resolve("keys/hidden.key");
-			Files.createDirectories(own.getParent());
-			Files.writeString(own, "the session's own file");
-			Git git = new Git(project);
-			git.run("add", "--force", "--", "keys/hidden.key");
-			if (place.equals("commit"))
-				commit(git, "--message", "own file");
+			launch.useSourceHome(scope, home, keyHelperSettings(key));
+			Path project = startResumable(launch, workspace).resolve("project");
+			Git git = holdOwnFile(project, "keys/hidden.key", place);
 
 			launch.start(launch.fakeClaude(), workspace).close();
 
 			requireThat(git.run("show", ":keys/hidden.key"), "held").contains("the session's own file");
+		}
+	}
+
+	/**
+	 * Verifies that a resume is refused whose login names by its relative path a key file whose copy stays in the
+	 * session's project, once the session has staged or committed a file at that place: CAT cannot tell the session's
+	 * own file from the copy.
+	 *
+	 * @param place whether the session stages the file or also commits it
+	 * @throws IOException          if a fixture cannot be created or a launch fails
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(dataProvider = "repositoryPlaces", timeOut = 60_000)
+	public void resumeRefusesKeptKeyInRepository(String place) throws IOException, InterruptedException
+	{
+		try (Launch launch = new Launch();
+			TestHarnessRunnerScope scope = new TestHarnessRunnerScope())
+		{
+			launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+			Path workspace = Files.createDirectories(launch.root.resolve("workspace"));
+			SourceHomes.secret(launch.project.resolve("keys/hidden.key"));
+			Path home = SourceHomes.create(launch.root, "helper-home");
+			launch.useSourceHome(scope, home, keyHelperSettings(Path.of("keys/hidden.key")));
+			Path project = startResumable(launch, workspace).resolve("project");
+			holdOwnFile(project, "keys/hidden.key", place);
+
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+				() -> launch.start(launch.fakeClaude(), workspace));
+
+			String where = "staged";
+			if (place.equals("commit"))
+				where = "in a commit";
+			requireThat(refusal.getMessage(), "message").contains("keys/hidden.key").contains(where);
+		}
+	}
+
+	/**
+	 * Verifies that a sandboxed resume is refused whose login names by its absolute path a key file that a session
+	 * without a sandbox, started with the file's relative path, committed to its project repository, although no copy of
+	 * the session holds the file any more.
+	 *
+	 * @throws IOException          if a fixture cannot be created or a launch fails
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(timeOut = 60_000)
+	public void resumeRefusesCommittedKeyCopy() throws IOException, InterruptedException
+	{
+		try (Launch launch = new Launch();
+			TestHarnessRunnerScope scope = new TestHarnessRunnerScope())
+		{
+			launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+			Path workspace = Files.createDirectories(launch.root.resolve("workspace"));
+			Path key = SourceHomes.secret(launch.project.resolve("keys/hidden.key"));
+			Path home = SourceHomes.create(launch.root, "helper-home");
+			launch.useSourceHome(scope, home, keyHelperSettings(Path.of("keys/hidden.key")));
+			Path sessionDirectory = startResumable(launch, workspace);
+			GitWorkTrees.hold(sessionDirectory.resolve("project"), "keys/hidden.key", Holding.EARLIER_COMMIT);
+			Files.delete(sessionDirectory.resolve("project/keys/hidden.key"));
+			Files.delete(sessionDirectory.resolve("initial-project/keys/hidden.key"));
+
+			launch.confine();
+			launch.useSourceHome(scope, home, keyHelperSettings(key));
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+				() -> launch.start(launch.fakeClaude(), workspace));
+
+			requireThat(refusal.getMessage(), "message").contains(key.toString()).contains("in a commit");
+		}
+	}
+
+	/**
+	 * Returns the places of a key file that a key helper names by a relative path, each with a part of the message with
+	 * which a sandboxed session is refused.
+	 *
+	 * @return for each case, the key file relative to the project and a part of the message
+	 */
+	@DataProvider
+	public static Object[][] relativeKeysOfSandboxed()
+	{
+		return new Object[][]
+			{
+				{"hidden.key", "so they could change what CAT reads there"},
+				{"keys/hidden.key", "Move the key outside the project and name it by its full path"}
+			};
+	}
+
+	/**
+	 * Verifies that a session that started without a sandbox, with a key helper that names a file by its relative path,
+	 * is not resumed with a sandbox, whose commands could change the copy that the helper reads.
+	 *
+	 * @param key     the key file relative to the project
+	 * @param message a part of the refusal's message
+	 * @throws IOException if a fixture cannot be created or a launch fails
+	 */
+	@Test(dataProvider = "relativeKeysOfSandboxed", timeOut = 60_000)
+	public void refusesSandboxedResumeOfRelativeKey(String key, String message) throws IOException
+	{
+		try (Launch launch = new Launch();
+			TestHarnessRunnerScope scope = new TestHarnessRunnerScope())
+		{
+			launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+			Path workspace = Files.createDirectories(launch.root.resolve("workspace"));
+			SourceHomes.secret(launch.project.resolve(key));
+			Path home = SourceHomes.create(launch.root, "helper-home");
+			launch.useSourceHome(scope, home, keyHelperSettings(Path.of(key)));
+			startResumable(launch, workspace);
+
+			launch.confine();
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+				() -> launch.start(launch.fakeClaude(), workspace));
+
+			requireThat(refusal.getMessage(), "message").contains(message);
+		}
+	}
+
+	/**
+	 * Verifies that a resume is refused whose login first names a key file whose content the session's project
+	 * repository holds under another name.
+	 *
+	 * @throws IOException if a fixture cannot be created or a launch fails
+	 */
+	@Test(timeOut = 60_000)
+	public void resumeRefusesKeyContent() throws IOException
+	{
+		try (Launch launch = new Launch();
+			TestHarnessRunnerScope scope = new TestHarnessRunnerScope())
+		{
+			launch.slot = NestedSessionManager.newSlotId(Clock.systemUTC());
+			Path workspace = Files.createDirectories(launch.root.resolve("workspace"));
+			Files.writeString(launch.project.resolve(".gitignore"), "keys/\n");
+			Path key = SourceHomes.secret(launch.project.resolve("keys/later.key"));
+			Path home = SourceHomes.create(launch.root, "helper-home");
+			launch.useSourceHome(scope, home,
+				keyHelperSettings(SourceHomes.secret(launch.root.resolve("outside.key"))));
+			Path project = startResumable(launch, workspace).resolve("project");
+			Files.writeString(project.resolve("notes.txt"), Files.readString(key));
+			new Git(project).run("add", "--", "notes.txt");
+
+			launch.useSourceHome(scope, home, keyHelperSettings(key));
+			SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
+				() -> launch.start(launch.fakeClaude(), workspace));
+
+			requireThat(refusal.getMessage(), "message").contains(key.toString()).
+				contains("holds its content in its project's repository");
 		}
 	}
 
@@ -2549,7 +2675,8 @@ public final class ClaudeHarnessHomeLaunchTest
 				SessionRefusedException refusal = expectThrows(SessionRefusedException.class,
 					() -> launch.start(launch.fakeClaude(), workspace));
 
-				requireThat(refusal.getMessage(), "message").contains("Cannot tell").contains(key.toString());
+				requireThat(refusal.getMessage(), "message").contains("Cannot tell").contains(key.toString()).
+					contains("The session can be resumed once");
 			}
 			finally
 			{
@@ -2790,6 +2917,28 @@ public final class ClaudeHarnessHomeLaunchTest
 			"-c", "commit.gpgSign=false", "commit", "--quiet"));
 		arguments.addAll(List.of(options));
 		git.run(arguments.toArray(String[]::new));
+	}
+
+	/**
+	 * Writes the session's own file at a place in its project and records it in the project's repository.
+	 *
+	 * @param project the session's project
+	 * @param file    the file, relative to the project
+	 * @param place   {@code index} to stage the file, or {@code commit} to commit it too
+	 * @return Git in the project
+	 * @throws IOException          if the file cannot be written or Git fails
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	private static Git holdOwnFile(Path project, String file, String place) throws IOException, InterruptedException
+	{
+		Path own = project.resolve(file);
+		Files.createDirectories(own.getParent());
+		Files.writeString(own, "the session's own file");
+		Git git = new Git(project);
+		git.run("add", "--force", "--", file);
+		if (place.equals("commit"))
+			commit(git, "--message", "own file");
+		return git;
 	}
 
 	/**

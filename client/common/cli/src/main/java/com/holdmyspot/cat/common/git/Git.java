@@ -9,6 +9,7 @@ import com.holdmyspot.cat.common.ExecutableFiles;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.lang.ProcessBuilder.Redirect;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -363,6 +364,65 @@ public final class Git
 	}
 
 	/**
+	 * Runs Git and gives each line of its standard output to a consumer as Git writes it, so that output of any size
+	 * takes a bounded amount of memory. Git's standard error is discarded, and a nonzero status is not a failure.
+	 *
+	 * @param consumer  receives each line that a line feed ends, without the line feed, as UTF-8 text
+	 * @param arguments the Git subcommand and arguments
+	 * @return Git's exit status
+	 * @throws NullPointerException if any argument is null
+	 * @throws IOException          if Git cannot start, a line is longer than 64 KiB, the consumer fails, or the wait is
+	 *                              interrupted
+	 */
+	public int forEachLine(OutputConsumer consumer, String... arguments) throws IOException
+	{
+		return forEachRecord((byte) '\n', consumer, arguments);
+	}
+
+	/**
+	 * Runs Git and gives each part of its standard output that a NUL byte ends to a consumer, as
+	 * {@link #forEachLine(OutputConsumer, String...)} does for lines. Commands with a {@code -z} option write such
+	 * output.
+	 *
+	 * @param consumer  receives each part without its NUL byte, as UTF-8 text
+	 * @param arguments the Git subcommand and arguments
+	 * @return Git's exit status
+	 * @throws NullPointerException if any argument is null
+	 * @throws IOException          if Git cannot start, a part is longer than 64 KiB, the consumer fails, or the wait is
+	 *                              interrupted
+	 */
+	public int forEachNulRecord(OutputConsumer consumer, String... arguments) throws IOException
+	{
+		return forEachRecord((byte) 0, consumer, arguments);
+	}
+
+	/**
+	 * Runs Git and gives each record of its standard output to a consumer.
+	 *
+	 * @param terminator the byte that ends each record
+	 * @param consumer   receives each record
+	 * @param arguments  the Git subcommand and arguments
+	 * @return Git's exit status
+	 * @throws NullPointerException if any argument is null
+	 * @throws IOException          if Git cannot start, a record is too long, the consumer fails, or the wait is
+	 *                              interrupted
+	 */
+	private int forEachRecord(byte terminator, OutputConsumer consumer, String... arguments) throws IOException
+	{
+		requireThat(consumer, "consumer").isNotNull();
+		requireThat(arguments, "arguments").isNotNull();
+		ProcessBuilder builder = prepare(Map.of(), false, arguments).redirectError(Redirect.DISCARD);
+		try (Process process = launcher.start(builder))
+		{
+			try (InputStream output = process.getInputStream())
+			{
+				RepositoryPrograms.splitRecords(output, terminator, record -> consumer.accept(new String(record, UTF_8)));
+			}
+			return waitFor(process);
+		}
+	}
+
+	/**
 	 * Runs Git with the supplied environment overrides.
 	 *
 	 * @param environment  variable values that override this process's environment
@@ -373,6 +433,23 @@ public final class Git
 	 * @throws IOException if Git cannot start
 	 */
 	private Process start(Map<String, String> environment, boolean mergesStderr, String... arguments) throws IOException
+	{
+		return launcher.start(prepare(environment, mergesStderr, arguments));
+	}
+
+	/**
+	 * Configures a Git command.
+	 *
+	 * @param environment  variable values that override this process's environment
+	 * @param mergesStderr {@code true} if the process delivers its stderr with its stdout, or {@code false} if it
+	 *   delivers the two apart
+	 * @param arguments    the Git subcommand and arguments
+	 * @return the command
+	 * @throws IOException if the repository cannot be inspected or configures a program that a command line cannot turn
+	 *                     off
+	 */
+	private ProcessBuilder prepare(Map<String, String> environment, boolean mergesStderr, String... arguments)
+		throws IOException
 	{
 		List<String> command = new ArrayList<>(arguments.length + 1);
 		command.add(program());
@@ -388,7 +465,7 @@ public final class Git
 		}
 		if (blocksRepositoryPrograms)
 			RepositoryPrograms.block(builder, launcher);
-		return launcher.start(builder);
+		return builder;
 	}
 
 	/**
@@ -475,6 +552,21 @@ public final class Git
 		 */
 		@Override
 		void close();
+	}
+
+	/**
+	 * Receives the records of a Git command's standard output.
+	 */
+	@FunctionalInterface
+	public interface OutputConsumer
+	{
+		/**
+		 * Receives one record.
+		 *
+		 * @param record the record, without the byte that ends it
+		 * @throws IOException if the record cannot be handled
+		 */
+		void accept(String record) throws IOException;
 	}
 
 	/**

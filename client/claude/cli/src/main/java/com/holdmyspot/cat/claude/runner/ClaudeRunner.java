@@ -620,7 +620,7 @@ public final class ClaudeRunner
 			List<Path> filesNeedingNoCopy = new ArrayList<>(authentication.folderLoginFiles());
 			if (!resumes)
 				filesNeedingNoCopy.addAll(authentication.findAbsoluteKeys());
-			manager.removeProjectCopies(nestedSession, sourceFolders, filesNeedingNoCopy,
+			List<Path> removedCopies = manager.removeProjectCopies(nestedSession, sourceFolders, filesNeedingNoCopy,
 				authentication.findRelativeSecrets(worktree));
 			if (!resumes)
 				manager.snapshotProject(nestedSession);
@@ -631,7 +631,7 @@ public final class ClaudeRunner
 			secretCopies.addAll(authentication.findRelativeSecrets(worktree));
 			if (!resumes)
 			{
-				manager.recordHiddenAtStart(nestedSession, sourceFolders, filesNeedingNoCopy, secretCopies);
+				manager.recordRemovedAtStart(nestedSession, removedCopies);
 				HarnessProjectRepository.initialize(project, worktree, nestedSession.directory(), environment, executables,
 					stubDirectory, secretCopies);
 			}
