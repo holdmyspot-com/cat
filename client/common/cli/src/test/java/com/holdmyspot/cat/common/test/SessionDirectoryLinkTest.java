@@ -4,6 +4,7 @@ import static com.holdmyspot.cat.common.test.SessionHarnesses.HARNESS_A;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
+import com.holdmyspot.cat.common.LinkRefusedException;
 import com.holdmyspot.cat.common.LinkedSessionFolderException;
 import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.SessionDirectory;
@@ -19,6 +20,7 @@ import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermission;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Stream;
@@ -242,6 +244,48 @@ public final class SessionDirectoryLinkTest
 			finally
 			{
 				requireEmpty(outside);
+			}
+		}
+	}
+
+	/**
+	 * Verifies that a session directory that is a link when the session ends keeps the rules files and rule copies where
+	 * the link leads, and that the link is reported.
+	 *
+	 * @param link the kind of link
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test(dataProvider = "folderLinks", expectedExceptions = LinkRefusedException.class,
+		expectedExceptionsMessageRegExp = ".* is a link, and CAT deletes nothing through it\\..*")
+	public void rulesFilesBehindLinkStay(FolderLink link) throws IOException
+	{
+		// Requirement: R-W13
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-session-link-"));
+			SessionDirectory session = openSession(Files.createDirectory(root.resolve("project")));
+			Path copies = Files.createDirectories(session.ruleCopies());
+			List<Path> theirs = List.of(copies.resolve("copy.md"), session.rulesFile(),
+				session.subagentRulesFile("agent1"));
+			for (Path file : theirs)
+			{
+				Files.createDirectories(file.getParent());
+				Files.writeString(file, "theirs");
+			}
+			Path outside = root.resolve("outside");
+			link.swapIn(session.directory(), outside, outside);
+
+			try
+			{
+				session.deleteRulesFiles();
+			}
+			finally
+			{
+				for (Path file : theirs)
+				{
+					Path target = outside.resolve(session.directory().relativize(file));
+					requireThat(target, "target").isRegularFile();
+				}
 			}
 		}
 	}

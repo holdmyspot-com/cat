@@ -69,7 +69,7 @@ public final class ForkTest
 	/**
 	 * Registers the optimization worktrees in place.
 	 */
-	private static final WorktreeRegistrar REGISTRAR = new GitWorktreeRegistrar();
+	private static final WorktreeRegistrar REGISTRAR = new GitWorktreeRegistrar(Yielding.fileReplacer());
 	/**
 	 * The permissions of a file that nobody may write.
 	 */

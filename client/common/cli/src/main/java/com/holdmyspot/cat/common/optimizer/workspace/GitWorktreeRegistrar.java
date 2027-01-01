@@ -3,8 +3,11 @@ package com.holdmyspot.cat.common.optimizer.workspace;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
-import com.holdmyspot.cat.common.TemporaryDirectories;
+import com.holdmyspot.cat.common.FileReplacer;
+import com.holdmyspot.cat.common.LinkFreeFolder;
 import com.holdmyspot.cat.common.git.Git;
+import com.holdmyspot.cat.common.runner.policy.RealPaths;
+import com.holdmyspot.cat.common.secrets.GitWorktreeRegistrarSecrets;
 
 import java.io.File;
 import java.io.IOException;
@@ -24,6 +27,12 @@ import java.util.Optional;
  * rewrites the {@code .git} file of every other worktree that the repository registers, and in a copied project those
  * registrations name the original project's worktrees, which the command would then link to the copy.
  * <p>
+ * No operation deletes or writes through a link on the way to a campaign's worktree. CAT checks every part of that way
+ * below the project, or below the campaign directory of a campaign outside the project. It also deletes a worktree's
+ * files itself, without following any link among them, and then has Git prune the registration, because
+ * {@code git worktree remove} opens the worktree again by its path. {@code git worktree add} opens that path by name
+ * too, so Git follows a link that another process puts there after CAT's check.
+ * <p>
  * <b>Thread Safety:</b> This class is thread-safe.
  */
 public final class GitWorktreeRegistrar implements WorktreeRegistrar
@@ -33,11 +42,26 @@ public final class GitWorktreeRegistrar implements WorktreeRegistrar
 	 */
 	private static final String GIT_FILE_PREFIX = "gitdir:";
 
+	static
+	{
+		GitWorktreeRegistrarSecrets.setGitWorktreeRegistrarAccess(GitWorktreeRegistrar::repair);
+	}
+
+	/**
+	 * Replaces a link file of a moved worktree.
+	 */
+	private final FileReplacer replacer;
+
 	/**
 	 * Creates the registrar.
+	 *
+	 * @param replacer replaces a link file of a moved worktree
+	 * @throws NullPointerException if {@code replacer} is null
 	 */
-	public GitWorktreeRegistrar()
+	public GitWorktreeRegistrar(FileReplacer replacer)
 	{
+		requireThat(replacer, "replacer").isNotNull();
+		this.replacer = replacer;
 	}
 
 	/**
@@ -95,11 +119,13 @@ public final class GitWorktreeRegistrar implements WorktreeRegistrar
 		requireThat(project, "project").isNotNull();
 		requireThat(campaign, "campaign").isNotNull();
 		Path normalizedProject = project.toAbsolutePath().normalize();
+		Path normalizedCampaign = campaign.toAbsolutePath().normalize();
+		Path worktree = worktreeOf(normalizedCampaign);
+		requireNoLinks(linkFreeRoot(normalizedProject, normalizedCampaign), worktree);
 		Git git = new Git(normalizedProject);
 		// A worktree that sandboxed code deleted leaves a registration that makes Git refuse to add it again
 		git.run("worktree", "prune");
 		Files.createDirectories(commonDirectory(normalizedProject).resolve("worktrees"));
-		Path worktree = worktreeOf(campaign.toAbsolutePath().normalize());
 		// Git lists a filter that the configuration sets only for linked worktrees inside one of them, so the files are
 		// checked out by a command that runs in the new worktree, where that filter is overridden
 		git.run("worktree", "add", "--no-checkout", "--detach", worktree.toString(), "HEAD");
@@ -112,7 +138,7 @@ public final class GitWorktreeRegistrar implements WorktreeRegistrar
 			// A worktree without its files must not stay registered, as when "worktree add" fails to check them out
 			try
 			{
-				git.run("worktree", "remove", "--force", worktree.toString());
+				removeWithoutRepair(normalizedProject, normalizedCampaign);
 			}
 			catch (IOException removalFailure)
 			{
@@ -127,8 +153,19 @@ public final class GitWorktreeRegistrar implements WorktreeRegistrar
 	{
 		requireThat(project, "project").isNotNull();
 		requireThat(campaign, "campaign").isNotNull();
-		TemporaryDirectories.deleteRecursively(worktreeOf(campaign.toAbsolutePath().normalize()));
-		add(project, campaign);
+		Path normalizedProject = project.toAbsolutePath().normalize();
+		Path normalizedCampaign = campaign.toAbsolutePath().normalize();
+		requireDeletable(normalizedProject, normalizedCampaign);
+		deleteWorktree(normalizedProject, normalizedCampaign);
+		try
+		{
+			add(normalizedProject, normalizedCampaign);
+		}
+		catch (WorktreeRefusedException e)
+		{
+			// The worktree is deleted by now, so this is a failure rather than a refusal that changed nothing
+			throw new IOException(e.getMessage(), e);
+		}
 	}
 
 	@Override
@@ -136,32 +173,169 @@ public final class GitWorktreeRegistrar implements WorktreeRegistrar
 	{
 		requireThat(project, "project").isNotNull();
 		requireThat(campaign, "campaign").isNotNull();
-		Git git = new Git(project.toAbsolutePath().normalize());
-		Path worktree = worktreeOf(campaign.toAbsolutePath().normalize());
-		// A worktree whose deletion was interrupted may have lost its ".git" file, which Git needs to remove it
-		if (Files.exists(worktree.resolve(".git"), LinkOption.NOFOLLOW_LINKS) && repair(project, campaign))
-			git.run("worktree", "remove", "--force", worktree.toString());
-		TemporaryDirectories.deleteRecursively(worktree);
-		git.run("worktree", "prune");
+		Path normalizedProject = project.toAbsolutePath().normalize();
+		Path normalizedCampaign = campaign.toAbsolutePath().normalize();
+		requireDeletable(normalizedProject, normalizedCampaign);
+		// In a copied project, the registration names the original project's worktree, so Git's prune keeps it until the
+		// links name this worktree
+		if (Files.isRegularFile(worktreeOf(normalizedCampaign).resolve(".git"), LinkOption.NOFOLLOW_LINKS))
+			repair(normalizedProject, normalizedCampaign);
+		deleteAndPrune(normalizedProject, normalizedCampaign);
+	}
+
+	/**
+	 * Removes a campaign's worktree as {@link #remove(Path, Path)} does, but writes into neither the worktree nor a
+	 * registration to repair their links first: for a removal that no command asked for, such as that of an old
+	 * session. Git keeps a registration of the project's repository that names another worktree that exists, such as
+	 * that of the original project in a copied one.
+	 *
+	 * @param project  the project, which is the top-level directory of its repository
+	 * @param campaign the campaign directory
+	 * @throws NullPointerException     if any argument is null
+	 * @throws WorktreeRefusedException if a link stands on the way to the worktree or its registration is locked, in
+	 *                                  which case nothing is changed
+	 * @throws IOException              if the worktree cannot be deleted or Git fails
+	 */
+	public void removeWithoutRepair(Path project, Path campaign) throws IOException
+	{
+		requireThat(project, "project").isNotNull();
+		requireThat(campaign, "campaign").isNotNull();
+		Path normalizedProject = project.toAbsolutePath().normalize();
+		Path normalizedCampaign = campaign.toAbsolutePath().normalize();
+		requireDeletable(normalizedProject, normalizedCampaign);
+		deleteAndPrune(normalizedProject, normalizedCampaign);
 	}
 
 	@Override
 	public boolean repair(Path project, Path campaign) throws IOException
 	{
+		return repair(project, campaign, () ->
+		{
+		});
+	}
+
+	/**
+	 * Refuses a path that passes a link, through which a deletion or a write would reach files elsewhere.
+	 *
+	 * @param root the folder above the parts of the path that are checked
+	 * @param path a path below {@code root}
+	 * @throws WorktreeRefusedException if a part of the path below {@code root} is a link
+	 * @throws IOException              if a part cannot be read
+	 */
+	private static void requireNoLinks(Path root, Path path) throws IOException
+	{
+		Optional<Path> link = RealPaths.findPassedLinkBelow(root, path);
+		if (link.isPresent())
+		{
+			throw new WorktreeRefusedException(link.get() + " is a link, and CAT changes no worktree through it. " +
+				"Remove the link, then try again.");
+		}
+	}
+
+	/**
+	 * Returns the folder below which no part of the way to a campaign's worktree may be a link.
+	 *
+	 * @param project  the normalized absolute project
+	 * @param campaign the normalized absolute campaign directory
+	 * @return the project, or the campaign directory of a campaign outside the project
+	 */
+	private static Path linkFreeRoot(Path project, Path campaign)
+	{
+		if (campaign.startsWith(project))
+			return project;
+		return campaign;
+	}
+
+	/**
+	 * Refuses to delete a campaign's worktree through a link, or while the worktree's registration is locked, which
+	 * tells Git to keep the worktree.
+	 *
+	 * @param project  the normalized absolute project
+	 * @param campaign the normalized absolute campaign directory
+	 * @throws WorktreeRefusedException if a link stands on the way to the worktree or its registration is locked
+	 * @throws IOException              if Git fails or a link cannot be read
+	 */
+	private static void requireDeletable(Path project, Path campaign) throws IOException
+	{
+		Path worktree = worktreeOf(campaign);
+		requireNoLinks(linkFreeRoot(project, campaign), worktree);
+		Optional<Links> read = Links.read(project, campaign);
+		if (read.isEmpty())
+			return;
+		Links links = read.get();
+		Path lock = links.registration().resolve("locked");
+		// A registration that names another worktree is not this worktree's, so its lock does not keep this one
+		boolean isLocked = Files.exists(lock, LinkOption.NOFOLLOW_LINKS) &&
+			(links.isIntact() || links.isRepairable(project));
+		if (isLocked)
+		{
+			throw new WorktreeRefusedException("Git's registration of " + worktree + " is locked, so CAT leaves the " +
+				"worktree in place. Delete " + lock + " to unlock it, then try again.");
+		}
+	}
+
+	/**
+	 * Deletes a campaign's worktree, then prunes the registrations of worktrees that are gone.
+	 *
+	 * @param project  the normalized absolute project
+	 * @param campaign the normalized absolute campaign directory
+	 * @throws IOException if the worktree cannot be deleted or Git fails
+	 */
+	private void deleteAndPrune(Path project, Path campaign) throws IOException
+	{
+		deleteWorktree(project, campaign);
+		new Git(project).run("worktree", "prune");
+	}
+
+	/**
+	 * Deletes a campaign's worktree, following no link among its files.
+	 *
+	 * @param project  the normalized absolute project
+	 * @param campaign the normalized absolute campaign directory
+	 * @throws IOException if the worktree cannot be deleted, or another process puts a link in the way
+	 */
+	private void deleteWorktree(Path project, Path campaign) throws IOException
+	{
+		new LinkFreeFolder(linkFreeRoot(project, campaign), replacer).deleteRecursively(worktreeOf(campaign));
+	}
+
+	/**
+	 * Repairs the links of a campaign's worktree as {@link #repair(Path, Path)} does.
+	 *
+	 * @param project   the project, which is the top-level directory of its repository
+	 * @param campaign  the campaign directory
+	 * @param afterRead runs after the links are read, when they name a registration of the project's repository
+	 * @return {@code true} if the worktree's links are intact on return
+	 * @throws NullPointerException     if any argument is null
+	 * @throws WorktreeRefusedException if a link stands on the way to the worktree's {@code .git} file
+	 * @throws IOException              if the links cannot be repaired
+	 */
+	private boolean repair(Path project, Path campaign, Runnable afterRead) throws IOException
+	{
 		requireThat(project, "project").isNotNull();
 		requireThat(campaign, "campaign").isNotNull();
+		requireThat(afterRead, "afterRead").isNotNull();
 		Path normalizedProject = project.toAbsolutePath().normalize();
-		Optional<Links> read = Links.read(normalizedProject, campaign.toAbsolutePath().normalize());
+		Path normalizedCampaign = campaign.toAbsolutePath().normalize();
+		Path root = linkFreeRoot(normalizedProject, normalizedCampaign);
+		Path dotGit = worktreeOf(normalizedCampaign).resolve(".git");
+		requireNoLinks(root, dotGit);
+		Optional<Links> read = Links.read(normalizedProject, normalizedCampaign);
 		if (read.isEmpty())
 			return false;
 		Links links = read.get();
+		afterRead.run();
+		// Reading the links runs Git, which gives another process time to put a link in the way
+		requireNoLinks(root, dotGit);
 		if (links.isIntact())
 			return true;
 		if (!links.isRepairable(normalizedProject))
 			return false;
-		Files.writeString(links.dotGit(), GIT_FILE_PREFIX + " " + gitText(links.registration().toRealPath()) + "\n",
-			UTF_8);
-		Files.writeString(links.registration().resolve("gitdir"), gitText(links.dotGit().toRealPath()) + "\n", UTF_8);
+		String registrationLink = GIT_FILE_PREFIX + " " + gitText(links.registration().toRealPath()) + "\n";
+		new LinkFreeFolder(root, replacer).write(dotGit, registrationLink.getBytes(UTF_8));
+		String backlink = gitText(dotGit.toRealPath()) + "\n";
+		new LinkFreeFolder(links.common(), replacer).write(links.registration().resolve("gitdir"),
+			backlink.getBytes(UTF_8));
 		return true;
 	}
 
@@ -181,11 +355,12 @@ public final class GitWorktreeRegistrar implements WorktreeRegistrar
 	 *
 	 * @param dotGit       the worktree's {@code .git} file
 	 * @param named        the registration that the {@code .git} file names
+	 * @param common       the common Git directory of the project's repository
 	 * @param registration the registration of that name in the project's repository
 	 * @param backlink     the {@code .git} file that the registration's {@code gitdir} file names, or empty if it names
 	 *                     none
 	 */
-	private record Links(Path dotGit, Path named, Path registration, Optional<Path> backlink)
+	private record Links(Path dotGit, Path named, Path common, Path registration, Optional<Path> backlink)
 	{
 		/**
 		 * Reads the links of a campaign's worktree.
@@ -207,11 +382,12 @@ public final class GitWorktreeRegistrar implements WorktreeRegistrar
 			if (name == null)
 				return Optional.empty();
 			// Git names a registration after the worktree's directory, and the copied registration keeps its name
-			Path registration = commonDirectory(project).resolve("worktrees").resolve(name.toString());
+			Path common = commonDirectory(project);
+			Path registration = common.resolve("worktrees").resolve(name.toString());
 			if (!Files.isRegularFile(registration.resolve("HEAD"), LinkOption.NOFOLLOW_LINKS))
 				return Optional.empty();
-			return Optional.of(new Links(dotGit, named.get(), registration, linkedPath(registration.resolve("gitdir"),
-				"", registration)));
+			return Optional.of(new Links(dotGit, named.get(), common, registration,
+				linkedPath(registration.resolve("gitdir"), "", registration)));
 		}
 
 		/**

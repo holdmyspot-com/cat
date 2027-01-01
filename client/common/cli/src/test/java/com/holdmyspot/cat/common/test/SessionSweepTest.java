@@ -9,6 +9,7 @@ import com.holdmyspot.cat.common.SessionHarness;
 import com.holdmyspot.cat.common.SessionDirectory;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.fakes.test.GitProjects;
+import com.holdmyspot.cat.common.fakes.test.GitWorkTrees;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.PrintStream;
@@ -18,6 +19,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -37,6 +39,17 @@ public final class SessionSweepTest
 	 */
 	public SessionSweepTest()
 	{
+	}
+
+	/**
+	 * Returns the kinds of link to a folder.
+	 *
+	 * @return one case for each kind
+	 */
+	@DataProvider
+	public Object[][] folderLinks()
+	{
+		return new Object[][]{{FolderLink.SYMBOLIC_LINK}, {FolderLink.JUNCTION}};
 	}
 
 	/**
@@ -378,6 +391,108 @@ public final class SessionSweepTest
 			requireThat(unusable.marker(), "unusableMarker").isRegularFile();
 			requireThat(Files.exists(gone.directory()), "goneExists").isFalse();
 			requireThat(error.toString(UTF_8), "error").contains(unusable.directory().toString());
+		}
+	}
+
+	/**
+	 * Verifies that the sweep deletes nothing through an old session's campaigns folder that is a link, and reports
+	 * the link.
+	 *
+	 * @param link the kind of link
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test(dataProvider = "folderLinks")
+	public void keepsFilesBehindLinkedCampaigns(FolderLink link) throws IOException
+	{
+		// Requirement: R-W13
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-sweep-"));
+			Path project = GitWorkTrees.create(root.resolve("project"));
+			Path configuration = root.resolve("configuration");
+			Path outside = root.resolve("outside");
+			Path kept = Files.writeString(Files.createDirectories(outside.resolve("campaign/worktree")).
+				resolve("notes.txt"), "kept", UTF_8);
+			SessionDirectory gone = open(project, OTHER, HARNESS_A, configuration, OLD);
+			link.create(gone.campaigns(), outside);
+			SessionDirectory current = open(project, CURRENT, HARNESS_A, configuration, NOW);
+			ByteArrayOutputStream error = new ByteArrayOutputStream();
+
+			current.sweep(NOW, new PrintStream(error, true, UTF_8));
+
+			requireThat(kept, "kept").isRegularFile();
+			requireThat(error.toString(UTF_8), "error").contains(gone.campaigns() + " is a link");
+		}
+	}
+
+	/**
+	 * Verifies that the sweep keeps another worktree of the project's repository, and its uncommitted file, when an old
+	 * session's optimization worktree is a link to it.
+	 *
+	 * @param link the kind of link
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test(dataProvider = "folderLinks")
+	public void keepsLinkedWorktreeOfRepository(FolderLink link) throws IOException
+	{
+		// Requirement: R-W13
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-sweep-"));
+			Path project = GitWorkTrees.recordFiles(GitWorkTrees.create(root.resolve("project")));
+			Path configuration = root.resolve("configuration");
+			Path other = GitWorkTrees.addLinkedWorkTree(project, root.resolve("other"));
+			Path uncommitted = Files.writeString(other.resolve("draft.txt"), "uncommitted", UTF_8);
+			SessionDirectory gone = open(project, OTHER, HARNESS_A, configuration, OLD);
+			Path worktree = Files.createDirectories(gone.campaigns().resolve("20261015-0900-abc123")).
+				resolve("worktree");
+			link.create(worktree, other);
+			SessionDirectory current = open(project, CURRENT, HARNESS_A, configuration, NOW);
+			ByteArrayOutputStream error = new ByteArrayOutputStream();
+
+			current.sweep(NOW, new PrintStream(error, true, UTF_8));
+
+			requireThat(uncommitted, "uncommitted").isRegularFile();
+			requireThat(error.toString(UTF_8), "error").contains(worktree + " is a link");
+		}
+	}
+
+	/**
+	 * Verifies that the sweep writes no file outside the project when an old session's optimization worktree is a link
+	 * to a folder whose {@code .git} file a forged, locked registration invites a repair of.
+	 *
+	 * @param link the kind of link
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test(dataProvider = "folderLinks")
+	public void repairsNoWorktreeBehindLink(FolderLink link) throws IOException
+	{
+		// Requirement: R-W13
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-sweep-"));
+			Path project = GitWorkTrees.recordFiles(GitWorkTrees.create(root.resolve("project")));
+			Path configuration = root.resolve("configuration");
+			Path outside = Files.createDirectories(root.resolve("outside"));
+			String gitFile = "gitdir: /elsewhere/.git/worktrees/worktree\n";
+			Path dotGit = Files.writeString(outside.resolve(".git"), gitFile, UTF_8);
+			SessionDirectory gone = open(project, OTHER, HARNESS_A, configuration, OLD);
+			Path worktree = Files.createDirectories(gone.campaigns().resolve("20261015-0900-abc123")).
+				resolve("worktree");
+			link.create(worktree, outside);
+			// A registration of another location of the project, which a repair would take over
+			Path registration = Files.createDirectories(project.resolve(".git/worktrees/worktree"));
+			Files.writeString(registration.resolve("HEAD"), "ref: refs/heads/main\n", UTF_8);
+			Files.writeString(registration.resolve("commondir"), "../..\n", UTF_8);
+			String recorded = project.relativize(worktree.resolve(".git")).toString().replace('\\', '/');
+			Files.writeString(registration.resolve("gitdir"), "/moved/project/" + recorded + "\n", UTF_8);
+			Files.writeString(registration.resolve("locked"), "", UTF_8);
+			SessionDirectory current = open(project, CURRENT, HARNESS_A, configuration, NOW);
+			ByteArrayOutputStream error = new ByteArrayOutputStream();
+
+			current.sweep(NOW, new PrintStream(error, true, UTF_8));
+
+			requireThat(Files.readString(dotGit, UTF_8), "gitFile").isEqualTo(gitFile);
 		}
 	}
 

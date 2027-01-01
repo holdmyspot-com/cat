@@ -17,6 +17,9 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.Channels;
 import java.nio.channels.SeekableByteChannel;
+import java.nio.file.AccessDeniedException;
+import java.nio.file.DirectoryIteratorException;
+import java.nio.file.DirectoryNotEmptyException;
 import java.nio.file.DirectoryStream;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.FileSystems;
@@ -40,28 +43,33 @@ import java.util.function.Consumer;
 import java.util.function.Function;
 
 /**
- * Creates folders and writes files below a project folder without writing through a link. A session that runs in a
- * sandbox can put a link anywhere below its project, and code outside the sandbox that followed it would write a file
- * that the session may not write. It also creates an empty file in a folder outside a project, such as the temporary
- * folder, through no link that a process of this user could have planted.
+ * Creates folders, writes files and deletes entries below a project folder without going through a link. A session that
+ * runs in a sandbox can put a link anywhere below its project, and code outside the sandbox that followed it would
+ * write or delete a file that the session may not change. It also reaches a folder outside a project, such as the
+ * temporary folder, through no link that a process of this user could have planted.
  * <p>
- * The project folder may itself be reached through a link. Each part below it must be a real folder, and
- * {@link RealPaths#isPassedLink(Path)} decides what a link is. A link in place of {@code .cat} or
- * {@code .cat/sessions} is refused with {@link LinkedSessionFolderException}. Any other link where a folder or a
- * file belongs is removed, what it leads to stays unchanged, and {@link #removedLinks()} names it. A write creates a
- * new file and moves it over the target, so a target that is a second name of another file is replaced without being
- * written to, and a process that reads the target sees its previous or new content, never part of it. An operation that
- * finds that another process swapped a link in after the check fails with {@link LinkRefusedException}.
+ * The project folder may itself be reached through a link. Each part below it must be a real folder, and {@link
+ * RealPaths#isPassedLink(Path)} decides what a link is. A link in place of {@code .cat} or {@code .cat/sessions} is
+ * refused with {@link LinkedSessionFolderException}. A write removes any other link where a folder or a file belongs,
+ * what it leads to stays unchanged, and {@link #removedLinks()} names it. It creates a new file and moves it over the
+ * target, so a file that has the target's name keeps its content. An operation that finds that another process swapped
+ * a link in after the check fails with {@link LinkRefusedException}.
  * <p>
- * Where the file system can reach entries relative to an open folder, as on Linux, files are created, moved and named
- * relative to the folders that were checked, so a folder that another process swaps for a link after the check receives
- * nothing. A swap while a folder is being created can leave an empty folder where the link leads.
+ * A deletion refuses such a link above the entry that it is to delete with {@link LinkRefusedException}, because
+ * removing the link would not delete the entry. It deletes a link that it finds at the entry, or inside a folder that
+ * it deletes, without following it.
+ * <p>
+ * Where the file system can reach entries relative to an open folder, as on Linux, files are created, moved, named and
+ * deleted relative to the folders that were checked, so a folder that another process swaps for a link after the check
+ * receives nothing and loses nothing. A swap while a folder is being created can leave an empty folder where the link
+ * leads.
  * <p>
  * Elsewhere, as on Windows, a file is created empty by its path, the path is checked, and only then is the content
  * written. Where {@link #createIfMissing(Path, byte[])} writes a file under another name first, it checks that path
  * again before the file gets its own name. A process that swaps a folder for a link and back more than once, at the
  * moments between those steps, can still receive content where the link leads, and a swap while a file is being created
- * can leave an empty file there.
+ * can leave an empty file there. A deletion checks the path before it deletes an entry by it, so a process that swaps a
+ * folder for a link between the check and the deletion can still delete an entry where the link leads.
  */
 public final class LinkFreeFolder
 {
@@ -127,6 +135,12 @@ public final class LinkFreeFolder
 			}
 
 			@Override
+			public void deleteRecursively(LinkFreeFolder folder, Path entry, Consumer<Path> beforeOpen) throws IOException
+			{
+				folder.deleteRecursively(entry, beforeOpen);
+			}
+
+			@Override
 			public boolean rewrite(LinkFreeFolder folder, Path file, Function<byte[], Optional<byte[]>> change,
 				Runnable afterCheck, Consumer<Path> afterCreate) throws IOException
 			{
@@ -151,10 +165,10 @@ public final class LinkFreeFolder
 	 * Creates the access to a project's files.
 	 *
 	 * @param projectRoot the project folder
-	 * @param replacer    replaces a file
+	 * @param replacer    replaces a file, waiting between its attempts while another process holds that file open
 	 * @throws NullPointerException if any argument is null
 	 */
-	LinkFreeFolder(Path projectRoot, FileReplacer replacer)
+	public LinkFreeFolder(Path projectRoot, FileReplacer replacer)
 	{
 		this(projectRoot, replacer, true);
 	}
@@ -223,40 +237,41 @@ public final class LinkFreeFolder
 	}
 
 	/**
-	 * Creates an empty file in a folder outside a project, such as the temporary folder, unless a file exists, and
-	 * creates the folders above it that are missing. A link at the file's path is removed and does not count as a file.
+	 * Reaches a folder outside a project, such as the temporary folder, through no link that a process of this user
+	 * could have planted.
 	 * <p>
 	 * A link on the way to the folder is refused if this user can write the folder that holds the link, because a
 	 * process of this user could have put it there or could change where it leads. A link in a folder that this user
 	 * cannot write, such as {@code /tmp} of macOS, is passed.
 	 *
-	 * @param file    the file
-	 * @param waiting how a write waits between its attempts to replace a file that another process holds open
-	 * @return the access to the file's folder, whose {@link #removedLinks()} names the links that were removed
+	 * @param folder    an absolute folder, whose parts need not exist
+	 * @param waiting   how a write waits between its attempts to replace a file that another process holds open
+	 * @param operation what CAT is about to do below the folder, which completes "and CAT ... nothing through it" in the
+	 *                  refusal's message, such as {@code writes}
+	 * @return the access, whose project folder is the outermost folder on the way that this user can write, and the
+	 *         folder with the links on the way to it resolved
 	 * @throws NullPointerException if any argument is null
 	 * @throws LinkRefusedException if a link on the way to the folder is refused
-	 * @throws IOException          if the file cannot be created
+	 * @throws IOException          if the links on the way to the folder cannot be read
 	 */
-	static LinkFreeFolder createEmptyOutsideProject(Path file, Waiting waiting) throws IOException
+	static Reached reachOutsideProject(Path folder, Waiting waiting, String operation) throws IOException
 	{
-		requireThat(file, "file").isNotNull();
+		requireThat(folder, "folder").isNotNull();
 		requireThat(waiting, "waiting").isNotNull();
-		Path normalized = file.toAbsolutePath().normalize();
-		Path folder = RealPaths.resolveChecked(normalized.getParent(), (holder, entry) ->
+		requireThat(operation, "operation").isNotBlank();
+		Path resolved = RealPaths.resolveChecked(folder, (holder, entry) ->
 		{
 			if (RealPaths.isPassedLink(entry) && Files.isWritable(holder))
 			{
-				throw new LinkRefusedException(entry + " is a link, and CAT writes nothing through it. Replace the link " +
-					"with a folder, or name the folder that the link leads to.");
+				throw new LinkRefusedException(entry + " is a link, and CAT " + operation + " nothing through it. Replace " +
+					"the link with a folder, or name the folder that the link leads to.");
 			}
 		});
-		LinkFreeFolder files = new LinkFreeFolder(findOutermostWritable(folder), waiting);
-		files.createEmptyIfMissing(folder.resolve(normalized.getFileName()));
-		return files;
+		return new Reached(new LinkFreeFolder(findOutermostWritable(resolved), waiting), resolved);
 	}
 
 	/**
-	 * Returns the links that the operations of this instance removed.
+	 * Returns the links that the writes of this instance removed.
 	 *
 	 * @return the absolute paths at which a link was, below the project folder as the constructor received it
 	 */
@@ -518,6 +533,115 @@ public final class LinkFreeFolder
 	}
 
 	/**
+	 * Deletes a file, a link, or a folder with its contents. A link is deleted itself, wherever in the folder it is, and
+	 * what it leads to stays unchanged. Read-only files and folders are deleted too. Does nothing if the entry does not
+	 * exist. A failure can leave part of a folder's contents deleted.
+	 *
+	 * @param entry an entry below the project
+	 * @throws NullPointerException         if {@code entry} is null
+	 * @throws LinkedSessionFolderException if {@code .cat} or {@code .cat/sessions} above the entry are links
+	 * @throws LinkRefusedException         if another folder above the entry is a link, or another process swaps a link
+	 *                                      in while a folder is being deleted
+	 * @throws IOException                  if an entry cannot be deleted
+	 */
+	public void deleteRecursively(Path entry) throws IOException
+	{
+		deleteRecursively(entry, _ -> {});
+	}
+
+	/**
+	 * Deletes as {@link #deleteRecursively(Path)} does, running an action before each folder below the project is
+	 * opened.
+	 *
+	 * @param entry      an entry below the project
+	 * @param beforeOpen receives the path of each folder that is about to be opened
+	 * @throws NullPointerException         if any argument is null
+	 * @throws LinkedSessionFolderException if {@code .cat} or {@code .cat/sessions} above the entry are links
+	 * @throws LinkRefusedException         if another folder above the entry is a link, or another process swaps a link
+	 *                                      in while a folder is being deleted
+	 * @throws IOException                  if an entry cannot be deleted
+	 */
+	void deleteRecursively(Path entry, Consumer<Path> beforeOpen) throws IOException
+	{
+		requireThat(entry, "entry").isNotNull();
+		requireThat(beforeOpen, "beforeOpen").isNotNull();
+		Path normalized = entry.toAbsolutePath().normalize();
+		Optional<Folder> opened = openExisting(normalized.getParent(), beforeOpen);
+		if (opened.isEmpty())
+			return;
+		try (Folder holder = opened.get())
+		{
+			deleteEntry(holder, normalized, beforeOpen);
+		}
+	}
+
+	/**
+	 * Deletes the contents of a folder and keeps the folder, as {@link #deleteRecursively(Path)} deletes each entry. A
+	 * file or a link that stands where the folder is expected is deleted. Does nothing if nothing is there.
+	 *
+	 * @param folder a folder below the project
+	 * @throws NullPointerException         if {@code folder} is null
+	 * @throws LinkedSessionFolderException if {@code .cat} or {@code .cat/sessions} above the folder are links
+	 * @throws LinkRefusedException         if another folder above the folder is a link, or another process swaps a link
+	 *                                      in while a folder is being deleted
+	 * @throws IOException                  if an entry cannot be deleted
+	 */
+	public void deleteContents(Path folder) throws IOException
+	{
+		requireThat(folder, "folder").isNotNull();
+		Path normalized = folder.toAbsolutePath().normalize();
+		Optional<Folder> opened = openExisting(normalized.getParent(), _ -> {});
+		if (opened.isEmpty())
+			return;
+		try (Folder holder = opened.get())
+		{
+			holder.rejectLinkedPath();
+			Path name = normalized.getFileName();
+			Optional<BasicFileAttributes> found = holder.attributes(name);
+			if (found.isEmpty())
+				return;
+			// A junction is also a directory, so a link is tested first
+			if (isLink(holder, name) || !found.get().isDirectory())
+				holder.deleteIfExists(name);
+			else
+				emptyFolder(holder, normalized, _ -> {});
+		}
+	}
+
+	/**
+	 * Deletes a file, a link or an empty folder. A link is deleted itself, and what it leads to stays unchanged. Does
+	 * nothing if the entry does not exist.
+	 *
+	 * @param entry an entry below the project
+	 * @throws NullPointerException         if {@code entry} is null
+	 * @throws LinkedSessionFolderException if {@code .cat} or {@code .cat/sessions} above the entry are links
+	 * @throws LinkRefusedException         if another folder above the entry is a link
+	 * @throws DirectoryNotEmptyException   if the entry is a folder that is not empty
+	 * @throws IOException                  if the entry cannot be deleted
+	 */
+	public void delete(Path entry) throws IOException
+	{
+		requireThat(entry, "entry").isNotNull();
+		Path normalized = entry.toAbsolutePath().normalize();
+		Optional<Folder> opened = openExisting(normalized.getParent(), _ -> {});
+		if (opened.isEmpty())
+			return;
+		try (Folder holder = opened.get())
+		{
+			holder.rejectLinkedPath();
+			Path name = normalized.getFileName();
+			Optional<BasicFileAttributes> found = holder.attributes(name);
+			if (found.isEmpty())
+				return;
+			// A junction is also a directory, and deleting it deletes only the junction
+			if (found.get().isDirectory() && !isLink(holder, name))
+				holder.deleteFolder(name);
+			else
+				holder.deleteIfExists(name);
+		}
+	}
+
+	/**
 	 * Returns the outermost folder on the way to a folder that this user can write. Neither it nor a folder above it can
 	 * be replaced by a process of this user, because that takes write access to the folder above the replaced one. Every
 	 * folder below it can be.
@@ -706,6 +830,168 @@ public final class LinkFreeFolder
 			return;
 		folder.deleteIfExists(name);
 		removedLinks.add(named);
+	}
+
+	/**
+	 * Opens a folder that exists, without creating or removing anything. Each part below the project folder is opened
+	 * relative to the folder that holds it.
+	 *
+	 * @param folder     the project folder or a folder below it
+	 * @param beforeOpen receives the path of each folder below the project that is about to be opened
+	 * @return the open folder, or empty if no folder is at the path
+	 * @throws LinkedSessionFolderException if {@code .cat} or {@code .cat/sessions} are links
+	 * @throws LinkRefusedException         if another link stands at a part of the path
+	 * @throws IOException                  if a part cannot be read or opened
+	 */
+	private Optional<Folder> openExisting(Path folder, Consumer<Path> beforeOpen) throws IOException
+	{
+		Path normalized = folder.toAbsolutePath().normalize();
+		assert that(normalized.startsWith(projectRoot), "isInProject").isTrue().elseThrow();
+		if (normalized.equals(projectRoot))
+		{
+			if (Files.notExists(projectRoot))
+				return Optional.empty();
+			return Optional.of(openProject());
+		}
+		Optional<Folder> opened = openExisting(normalized.getParent(), beforeOpen);
+		if (opened.isEmpty())
+			return opened;
+		try (Folder parent = opened.get())
+		{
+			return openExistingChild(parent, normalized, beforeOpen);
+		}
+	}
+
+	/**
+	 * Opens one part of a path, unless no folder is there.
+	 *
+	 * @param parent     the folder that holds the part
+	 * @param named      the part's path below the project folder as the constructor received it
+	 * @param beforeOpen receives {@code named} before the folder is opened
+	 * @return the open folder, or empty if no folder is there
+	 * @throws LinkedSessionFolderException if a link stands at the part and the part is {@code .cat} or
+	 *                                      {@code .cat/sessions}
+	 * @throws LinkRefusedException         if another link stands at the part
+	 * @throws IOException                  if the part cannot be read or opened
+	 */
+	private Optional<Folder> openExistingChild(Folder parent, Path named, Consumer<Path> beforeOpen) throws IOException
+	{
+		parent.rejectLinkedPath();
+		Path name = named.getFileName();
+		Optional<BasicFileAttributes> found = parent.attributes(name);
+		if (found.isEmpty())
+			return Optional.empty();
+		if (isLink(parent, name))
+		{
+			if (SESSIONS_FOLDER.startsWith(projectRoot.relativize(named)))
+				throw new LinkedSessionFolderException(named);
+			throw deletionRefusal(named, null);
+		}
+		if (!found.get().isDirectory())
+			return Optional.empty();
+		beforeOpen.accept(named);
+		return openFound(parent, named);
+	}
+
+	/**
+	 * Opens a folder that was just found.
+	 *
+	 * @param parent the folder that holds it
+	 * @param named  its path below the project folder as the constructor received it
+	 * @return the open folder, or empty if it was removed after it was found
+	 * @throws LinkRefusedException if a link was swapped in after the folder was found
+	 * @throws IOException          if the folder cannot be opened
+	 */
+	private static Optional<Folder> openFound(Folder parent, Path named) throws IOException
+	{
+		Path name = named.getFileName();
+		try
+		{
+			return Optional.of(parent.open(name));
+		}
+		catch (IOException e)
+		{
+			parent.rejectLinkedPath();
+			if (isLink(parent, name))
+				throw deletionRefusal(named, e);
+			if (parent.attributes(name).isEmpty())
+				return Optional.empty();
+			throw e;
+		}
+	}
+
+	/**
+	 * Reports a link through which CAT would have had to delete.
+	 *
+	 * @param link  the link
+	 * @param cause the failure that revealed the link, or {@code null} if a check found it
+	 * @return the refusal
+	 */
+	private static LinkRefusedException deletionRefusal(Path link, Throwable cause)
+	{
+		return new LinkRefusedException(link + " is a link, and CAT deletes nothing through it. Replace the link with a " +
+			"folder, or remove it.", cause);
+	}
+
+	/**
+	 * Deletes an entry of a folder: a link itself, a file, or a folder with its contents. Does nothing if the entry does
+	 * not exist.
+	 *
+	 * @param parent     the folder that holds the entry
+	 * @param named      the entry's path below the project folder as the constructor received it
+	 * @param beforeOpen receives the path of each folder that is about to be opened
+	 * @throws LinkRefusedException if a link stands above the entry, or is swapped in while a folder is being deleted
+	 * @throws IOException          if an entry cannot be deleted
+	 */
+	private static void deleteEntry(Folder parent, Path named, Consumer<Path> beforeOpen) throws IOException
+	{
+		parent.rejectLinkedPath();
+		Path name = named.getFileName();
+		Optional<BasicFileAttributes> found = parent.attributes(name);
+		if (found.isEmpty())
+			return;
+		// A junction is also a directory, so a link is tested first
+		if (isLink(parent, name) || !found.get().isDirectory())
+		{
+			parent.deleteIfExists(name);
+			return;
+		}
+		emptyFolder(parent, named, beforeOpen);
+		try
+		{
+			parent.deleteFolder(name);
+		}
+		catch (IOException e)
+		{
+			// Another process swapped a link in while the folder was being emptied
+			if (isLink(parent, name))
+				throw deletionRefusal(named, e);
+			throw e;
+		}
+	}
+
+	/**
+	 * Deletes every entry of a folder that was just found.
+	 *
+	 * @param parent     the folder that holds the folder
+	 * @param named      the folder's path below the project folder as the constructor received it
+	 * @param beforeOpen receives the path of each folder that is about to be opened
+	 * @throws LinkRefusedException if a link stands above an entry, or is swapped in while a folder is being deleted
+	 * @throws IOException          if an entry cannot be deleted
+	 */
+	private static void emptyFolder(Folder parent, Path named, Consumer<Path> beforeOpen) throws IOException
+	{
+		beforeOpen.accept(named);
+		Optional<Folder> opened = openFound(parent, named);
+		if (opened.isEmpty())
+			return;
+		try (Folder folder = opened.get())
+		{
+			// Removing an entry needs the right to write its folder
+			folder.makeWritable();
+			for (Path name : folder.names())
+				deleteEntry(folder, named.resolve(name), beforeOpen);
+		}
 	}
 
 	/**
@@ -908,6 +1194,16 @@ public final class LinkFreeFolder
 	}
 
 	/**
+	 * A folder, reached through no link that a process of this user could have planted.
+	 *
+	 * @param files  the access to the folder's files
+	 * @param folder the folder with the links on the way to it resolved, through which {@code files} reaches it
+	 */
+	record Reached(LinkFreeFolder files, Path folder)
+	{
+	}
+
+	/**
 	 * Decides the new content of a file from its current one.
 	 */
 	@FunctionalInterface
@@ -1016,12 +1312,45 @@ public final class LinkFreeFolder
 		void nameIfMissing(Path source, Path target) throws IOException;
 
 		/**
-		 * Deletes a file or a link of this folder.
+		 * Deletes a file or a link of this folder, also a read-only one.
 		 *
 		 * @param name the entry's name, which may be missing
 		 * @throws IOException if the entry cannot be deleted
 		 */
 		void deleteIfExists(Path name) throws IOException;
+
+		/**
+		 * Deletes an empty folder of this folder.
+		 *
+		 * @param name the folder's name, which may be missing
+		 * @throws DirectoryNotEmptyException if the folder is not empty
+		 * @throws IOException                if the folder cannot be deleted
+		 */
+		void deleteFolder(Path name) throws IOException;
+
+		/**
+		 * Returns the names of this folder's entries. May be called once.
+		 *
+		 * @return the names
+		 * @throws IOException if the folder cannot be listed
+		 */
+		List<Path> names() throws IOException;
+
+		/**
+		 * Lets the owner remove entries of this folder if the folder is read-only.
+		 *
+		 * @throws IOException if the folder's permissions cannot be read or changed
+		 */
+		void makeWritable() throws IOException;
+
+		/**
+		 * Checks that the folder's path passes no link below the project, on a platform that reaches the folder's entries
+		 * by path.
+		 *
+		 * @throws LinkRefusedException if the path passes a link
+		 * @throws IOException          if the path cannot be read
+		 */
+		void rejectLinkedPath() throws IOException;
 	}
 
 	/**
@@ -1111,6 +1440,59 @@ public final class LinkFreeFolder
 		}
 
 		@Override
+		public void deleteFolder(Path name) throws IOException
+		{
+			try
+			{
+				stream.deleteDirectory(name);
+			}
+			catch (NoSuchFileException _)
+			{
+				// It was moved or deleted
+			}
+			catch (DirectoryNotEmptyException e)
+			{
+				// The JDK gives this failure no message
+				DirectoryNotEmptyException named = new DirectoryNotEmptyException(path.resolve(name).toString());
+				named.initCause(e);
+				throw named;
+			}
+		}
+
+		@Override
+		public List<Path> names() throws IOException
+		{
+			List<Path> names = new ArrayList<>();
+			try
+			{
+				for (Path entry : stream)
+					names.add(entry.getFileName());
+			}
+			catch (DirectoryIteratorException e)
+			{
+				throw e.getCause();
+			}
+			return names;
+		}
+
+		@Override
+		public void makeWritable() throws IOException
+		{
+			PosixFileAttributeView view = stream.getFileAttributeView(PosixFileAttributeView.class);
+			if (view == null)
+				return;
+			Set<PosixFilePermission> permissions = view.readAttributes().permissions();
+			if (permissions.add(OWNER_WRITE))
+				view.setPermissions(permissions);
+		}
+
+		@Override
+		public void rejectLinkedPath()
+		{
+			// The entries are reached relative to the open folder, so no path is resolved
+		}
+
+		@Override
 		public void close() throws IOException
 		{
 			stream.close();
@@ -1173,13 +1555,9 @@ public final class LinkFreeFolder
 		{
 			Path entry = path.resolve(name);
 			// Only the parts below the project are tested, because the project may be reached through a link
-			Path part = projectRoot;
-			for (Path step : projectRoot.relativize(entry))
-			{
-				part = part.resolve(step);
-				if (RealPaths.isPassedLink(part))
-					throw new LinkRefusedException(part + " is a link, and CAT writes nothing through it");
-			}
+			Optional<Path> link = RealPaths.findPassedLinkBelow(projectRoot, entry);
+			if (link.isPresent())
+				throw new LinkRefusedException(link.get() + " is a link, and CAT writes nothing through it");
 			// A folder that is swapped for a link while the entry is created, and swapped back before this check, passes
 			// the test of the parts. The entry is then missing here, because it was created where the link led. A ZIP file
 			// system is not tested: it holds no link, and it lists a new file only once the file is closed
@@ -1220,7 +1598,65 @@ public final class LinkFreeFolder
 		@Override
 		public void deleteIfExists(Path name) throws IOException
 		{
-			Files.deleteIfExists(path.resolve(name));
+			deleteByPath(path.resolve(name));
+		}
+
+		@Override
+		public void deleteFolder(Path name) throws IOException
+		{
+			deleteByPath(path.resolve(name));
+		}
+
+		@Override
+		public List<Path> names() throws IOException
+		{
+			try (DirectoryStream<Path> entries = Files.newDirectoryStream(path))
+			{
+				List<Path> names = new ArrayList<>();
+				for (Path entry : entries)
+					names.add(entry.getFileName());
+				return names;
+			}
+			catch (DirectoryIteratorException e)
+			{
+				throw e.getCause();
+			}
+		}
+
+		@Override
+		public void makeWritable() throws IOException
+		{
+			if (PortableFiles.isReadOnly(path))
+				PortableFiles.clearReadOnly(path);
+		}
+
+		@Override
+		public void rejectLinkedPath() throws IOException
+		{
+			Optional<Path> link = RealPaths.findPassedLinkBelow(projectRoot, path);
+			if (link.isPresent())
+				throw deletionRefusal(link.get(), null);
+		}
+
+		/**
+		 * Deletes a file, a link or an empty folder by its path.
+		 *
+		 * @param entry the path, at which nothing may be
+		 * @throws IOException if the entry cannot be deleted
+		 */
+		private static void deleteByPath(Path entry) throws IOException
+		{
+			try
+			{
+				Files.deleteIfExists(entry);
+			}
+			catch (AccessDeniedException e)
+			{
+				// Windows refuses to delete a file whose read-only attribute is set
+				if (Files.isSymbolicLink(entry) || !PortableFiles.clearReadOnly(entry))
+					throw e;
+				Files.deleteIfExists(entry);
+			}
 		}
 
 		@Override

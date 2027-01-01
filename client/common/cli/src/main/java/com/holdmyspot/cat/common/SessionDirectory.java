@@ -23,6 +23,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.SortedMap;
@@ -31,6 +32,7 @@ import java.util.TreeMap;
 import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -47,7 +49,8 @@ import tools.jackson.databind.json.JsonMapper;
  * keeps.
  * <p>
  * A session that runs in a sandbox can put a link in the place of any file or folder below its project. This class
- * creates the directory and writes its files through {@link LinkFreeFolder}, which writes through no such link.
+ * creates the directory, writes its files and deletes what it removes below the project through {@link LinkFreeFolder},
+ * which writes and deletes through no such link.
  * <p>
  * The session's prompt-optimizer campaigns live in {@code optimizer/<campaign-id>/}, and the session folders of
  * the nested sessions that they start live below {@code optimizer-nested-sessions/}.
@@ -124,6 +127,11 @@ public final class SessionDirectory
 	private final Path directory;
 	private final String sessionId;
 	private final JsonMapper json;
+	/**
+	 * How a write waits between its attempts to replace a file that another process holds open, and how the removal of a
+	 * worktree waits.
+	 */
+	private final Waiting waiting;
 	private final LinkFreeFolder files;
 	private final Optional<SessionIgnore.IgnoreNotice> ignoreNotice;
 	/**
@@ -139,17 +147,19 @@ public final class SessionDirectory
 	 * @param directory the session's directory
 	 * @param sessionId the session's ID
 	 * @param json the JSON mapper that reads markers
-	 * @param files the access that writes the directory's files
+	 * @param waiting how an operation waits between its attempts
+	 * @param files the access that writes and deletes the directory's files
 	 * @param ignoreNotice the notice for the user about the project's {@code .gitignore}, if opening the directory
 	 *   changed it or failed to
 	 */
-	private SessionDirectory(Path projectRoot, Path directory, String sessionId, JsonMapper json,
+	private SessionDirectory(Path projectRoot, Path directory, String sessionId, JsonMapper json, Waiting waiting,
 		LinkFreeFolder files, Optional<SessionIgnore.IgnoreNotice> ignoreNotice)
 	{
 		this.projectRoot = projectRoot;
 		this.directory = directory;
 		this.sessionId = sessionId;
 		this.json = json;
+		this.waiting = waiting;
 		this.files = files;
 		this.ignoreNotice = ignoreNotice;
 	}
@@ -273,7 +283,7 @@ public final class SessionDirectory
 			ignoreNotice = SessionIgnore.ensure(project, git, FileReplacer.retrying(waiting));
 		else
 			ignoreNotice = Optional.empty();
-		return new SessionDirectory(project, directory, sessionId, json, files, ignoreNotice);
+		return new SessionDirectory(project, directory, sessionId, json, waiting, files, ignoreNotice);
 	}
 
 	/**
@@ -318,7 +328,7 @@ public final class SessionDirectory
 		if (!isSessionId(sessionId))
 			throw new IOException("The session ID is not a UUID in canonical form: " + sessionId);
 		Path project = projectRoot.toAbsolutePath().normalize();
-		return new SessionDirectory(project, root(project).resolve(sessionId), sessionId, json,
+		return new SessionDirectory(project, root(project).resolve(sessionId), sessionId, json, waiting,
 			new LinkFreeFolder(project, waiting), Optional.empty());
 	}
 
@@ -626,25 +636,28 @@ public final class SessionDirectory
 	/**
 	 * Deletes the session's rules files, those of its main agent and of its subagents, and the session's
 	 * {@linkplain #ruleCopies() rule-copies folder} with every copy in it, and nothing else. Its {@code temp/} directory
-	 * stays.
+	 * stays. A link where a rules file or the rule-copies folder belongs is deleted itself, and what it leads to stays
+	 * unchanged.
 	 *
-	 * @throws IOException if a rules file or the rule-copies folder cannot be deleted
+	 * @throws LinkedSessionFolderException if {@code .cat} or {@code .cat/sessions} are links
+	 * @throws LinkRefusedException         if a folder between the sessions folder and a file to delete is a link
+	 * @throws IOException                  if a rules file or the rule-copies folder cannot be deleted
 	 */
 	public void deleteRulesFiles() throws IOException
 	{
-		TemporaryDirectories.deleteRecursively(ruleCopies());
-		Files.deleteIfExists(rulesFile());
+		files.deleteRecursively(ruleCopies());
+		files.delete(rulesFile());
 		Path subagents = subagentRulesDirectory();
 		if (!Files.isDirectory(subagents, LinkOption.NOFOLLOW_LINKS))
 			return;
-		try (DirectoryStream<Path> files = Files.newDirectoryStream(subagents, "*.md"))
+		try (DirectoryStream<Path> rulesFiles = Files.newDirectoryStream(subagents, "*.md"))
 		{
-			for (Path file : files)
-				Files.deleteIfExists(file);
+			for (Path file : rulesFiles)
+				files.delete(file);
 		}
 		try
 		{
-			Files.deleteIfExists(subagents);
+			files.delete(subagents);
 		}
 		catch (DirectoryNotEmptyException _)
 		{
@@ -718,7 +731,7 @@ public final class SessionDirectory
 	{
 		Path probe = ruleCopies().resolve("probe-" + UUID.randomUUID() + ".tmp");
 		files.write(probe, new byte[0]);
-		Files.delete(probe);
+		files.delete(probe);
 	}
 
 	/**
@@ -755,16 +768,16 @@ public final class SessionDirectory
 	 */
 	void deleteRelativeRuleReferences() throws IOException
 	{
-		Files.deleteIfExists(relativeRuleReferencesFile());
+		files.delete(relativeRuleReferencesFile());
 	}
 
 	/**
 	 * Creates an empty file in a session's temporary directory, or in another folder, unless one exists, and creates the
 	 * folders above it that are missing. A link at the file's path is removed and does not count as a file.
 	 * <p>
-	 * In a session's temporary directory, the file is created through no link below the project, as
-	 * {@link LinkFreeFolder} describes. In another folder, a link on the way to the folder is refused if this user can
-	 * write the folder that holds the link, and passed otherwise, as {@code /tmp} of macOS is.
+	 * In a session's temporary directory, or in a folder directly in it, the file is created through no link below the
+	 * project, as {@link LinkFreeFolder} describes. In another folder, a link on the way to the folder is refused if this
+	 * user can write the folder that holds the link, and passed otherwise, as {@code /tmp} of macOS is.
 	 *
 	 * @param file    the file
 	 * @param waiting how a write waits between its attempts to replace a file that another process holds open
@@ -780,16 +793,86 @@ public final class SessionDirectory
 		requireThat(file, "file").isNotNull();
 		requireThat(waiting, "waiting").isNotNull();
 		Path normalized = file.toAbsolutePath().normalize();
-		Path folder = normalized.getParent();
-		if (isTemporaryDirectory(folder))
-		{
-			// The temporary directory is <project>/.cat/sessions/<session-id>/temp
-			Path project = folder.getParent().getParent().getParent().getParent();
-			LinkFreeFolder files = new LinkFreeFolder(project, waiting);
-			files.createEmptyIfMissing(normalized);
-			return linkNotice(files);
-		}
-		return linkNotice(LinkFreeFolder.createEmptyOutsideProject(normalized, waiting));
+		LinkFreeFolder.Reached reached = reachFolderOf(normalized, waiting, "writes");
+		reached.files().createEmptyIfMissing(reached.folder().resolve(normalized.getFileName()));
+		return linkNotice(reached.files());
+	}
+
+	/**
+	 * Returns the access to the folder that holds an entry. For a session's temporary directory, an entry directly in
+	 * it and an entry in a folder directly in it, which are where CAT keeps its temporary files, the access reaches
+	 * everything below the session's project through no link, as {@link LinkFreeFolder} describes. For another entry, a
+	 * link on the way to the folder is refused if this user can write the folder that holds the link, and passed
+	 * otherwise, as {@code /tmp} of macOS is.
+	 *
+	 * @param entry     an absolute, normalized path
+	 * @param waiting   how an operation waits between its attempts
+	 * @param operation what CAT is about to do below the folder, which completes "and CAT ... nothing through it" in the
+	 *                  message of a refused link, such as {@code writes}
+	 * @return the access, and the entry's folder as the access reaches it
+	 * @throws LinkRefusedException if a link on the way to a folder outside a temporary directory is refused
+	 * @throws IOException          if the links on the way to such a folder cannot be read
+	 */
+	private static LinkFreeFolder.Reached reachFolderOf(Path entry, Waiting waiting, String operation)
+		throws IOException
+	{
+		// The entry, its folder and the folder above that one. A test's folder can lie deeper in the temporary directory
+		// of the session that runs the test, and is not one of that session's files.
+		Stream<Path> nearest = Stream.iterate(entry, Objects::nonNull, Path::getParent).limit(3);
+		Optional<Path> temporary = nearest.filter(SessionDirectory::isTemporaryDirectory).findFirst();
+		if (temporary.isEmpty())
+			return LinkFreeFolder.reachOutsideProject(entry.getParent(), waiting, operation);
+		// The temporary directory is <project>/.cat/sessions/<session-id>/temp
+		Path project = temporary.get().getParent().getParent().getParent().getParent();
+		return new LinkFreeFolder.Reached(new LinkFreeFolder(project, waiting), entry.getParent());
+	}
+
+	/**
+	 * Deletes everything in a folder and keeps the folder. A link in the folder is deleted itself, and what it leads to
+	 * stays unchanged. A file or a link that stands where the folder is expected is deleted. Does nothing if nothing is
+	 * there.
+	 * <p>
+	 * A session's temporary directory, a folder directly in it and a folder in one of those are reached through no
+	 * link below the project, as {@link LinkFreeFolder} describes. For another folder, a link on the way to it is
+	 * refused if this user can write the folder that holds the link, and passed otherwise, as {@code /tmp} of macOS is.
+	 *
+	 * @param folder  the folder
+	 * @param waiting how a retried operation waits between its attempts
+	 * @throws NullPointerException         if any argument is null
+	 * @throws LinkedSessionFolderException if {@code .cat} or {@code .cat/sessions} above the temporary directory are
+	 *                                      links
+	 * @throws LinkRefusedException         if a link on the way to the folder is refused, or another process swaps a
+	 *                                      link in during the deletion
+	 * @throws IOException                  if an entry cannot be deleted
+	 */
+	public static void emptyFolder(Path folder, Waiting waiting) throws IOException
+	{
+		requireThat(folder, "folder").isNotNull();
+		requireThat(waiting, "waiting").isNotNull();
+		Path normalized = folder.toAbsolutePath().normalize();
+		LinkFreeFolder.Reached reached = reachFolderOf(normalized, waiting, "deletes");
+		reached.files().deleteContents(reached.folder().resolve(normalized.getFileName()));
+	}
+
+	/**
+	 * Deletes an empty folder, reaching it as {@link #emptyFolder(Path, Waiting)} does. A link that stands where the
+	 * folder is expected is deleted itself, and what it leads to stays unchanged. Does nothing if nothing is there.
+	 *
+	 * @param folder  the folder
+	 * @param waiting how a retried operation waits between its attempts
+	 * @throws NullPointerException         if any argument is null
+	 * @throws LinkedSessionFolderException if {@code .cat} or {@code .cat/sessions} above the temporary directory are
+	 *                                      links
+	 * @throws LinkRefusedException         if a link on the way to the folder is refused
+	 * @throws IOException                  if the folder is not empty or cannot be deleted
+	 */
+	public static void deleteEmptyFolder(Path folder, Waiting waiting) throws IOException
+	{
+		requireThat(folder, "folder").isNotNull();
+		requireThat(waiting, "waiting").isNotNull();
+		Path normalized = folder.toAbsolutePath().normalize();
+		LinkFreeFolder.Reached reached = reachFolderOf(normalized, waiting, "deletes");
+		reached.files().delete(reached.folder().resolve(normalized.getFileName()));
 	}
 
 	/**
@@ -929,9 +1012,10 @@ public final class SessionDirectory
 	 * runs itself, so the repository keeps no record of a worktree that is gone, and after it removes a directory, it
 	 * removes the session's sandbox probe folder from the configuration directory that the marker names. A directory
 	 * without a readable marker
-	 * is kept, and so is a directory whose campaign worktree cannot be removed. That failure, a directory that cannot
-	 * be removed, and a transcript location that cannot be read, are reported on {@code error}; the sweep then
-	 * continues with the next directory.
+	 * is kept, and so is a directory whose campaign worktree cannot be removed, which includes one that a link on the way
+	 * to the worktree leads to. That failure, a directory that cannot be removed, and a transcript location that cannot
+	 * be read, are reported on {@code error}; the sweep then continues with the next directory. A link inside a removed
+	 * directory is deleted itself, so what it leads to stays unchanged.
 	 *
 	 * @param now the current time
 	 * @param error receives the failures
@@ -939,7 +1023,24 @@ public final class SessionDirectory
 	 */
 	public void sweep(Instant now, PrintStream error)
 	{
-		sweep(now, error, new GitWorktreeRegistrar()::remove, TemporaryDirectories::deleteRecursively);
+		GitWorktreeRegistrar registrar = new GitWorktreeRegistrar(FileReplacer.retrying(waiting));
+		sweep(now, error, registrar::removeWithoutRepair, this::removeDirectory);
+	}
+
+	/**
+	 * Removes a directory that CAT wrote for a session, and everything in it. A directory below the project is reached
+	 * through no link below the project; a directory elsewhere, such as a sandbox probe folder, is removed without
+	 * following a link inside it.
+	 *
+	 * @param removed the directory
+	 * @throws IOException if the directory cannot be removed
+	 */
+	private void removeDirectory(Path removed) throws IOException
+	{
+		if (removed.toAbsolutePath().normalize().startsWith(projectRoot))
+			files.deleteRecursively(removed);
+		else
+			TemporaryDirectories.deleteRecursively(removed);
 	}
 
 	/**

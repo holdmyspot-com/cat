@@ -10,9 +10,11 @@ import com.holdmyspot.cat.codex.CodexReadPart;
 import com.holdmyspot.cat.codex.CommandShell;
 import com.holdmyspot.cat.codex.secrets.CodexPostToolUseHookSecrets;
 import com.holdmyspot.cat.common.Platform;
+import com.holdmyspot.cat.common.SessionDirectory;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.fakes.test.GitProjects;
 import com.holdmyspot.cat.common.fakes.test.Yielding;
+import com.holdmyspot.cat.common.test.FolderLink;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -640,11 +642,11 @@ public final class CodexPostToolUseHookTest
 			Files.createDirectories(project.resolve(".cat/sessions").resolve(OTHER_ID).resolve("temp"));
 
 			requireUnchanged(invoke(CommandShell.POSIX, new ByteArrayInputStream(event(OTHER_ID, null, "cat notes.md",
-				cut("x\n"))), fixture.environment(), TemporaryDirectories::deleteContents));
+				cut("x\n"))), fixture.environment(), CodexPostToolUseHookTest::empty));
 
 			requireThat(readOutput(fixture.saved(), fixture.thread(SESSION_ID)), "readOutput").
 				endsWith(". The file was deleted]\n");
-			requireUnchanged(fixture.invokeLastPart(TemporaryDirectories::deleteContents));
+			requireUnchanged(fixture.invokeLastPart(CodexPostToolUseHookTest::empty));
 			fixture.requireGone();
 		}
 	}
@@ -821,7 +823,7 @@ public final class CodexPostToolUseHookTest
 			ByteArrayOutputStream error = new ByteArrayOutputStream();
 
 			CodexPostToolUseHookSecrets.getCodexPostToolUseHookAccess().run(new String[0], CommandShell.POSIX,
-				environment, TemporaryDirectories::deleteContents,
+				environment, CodexPostToolUseHookTest::empty,
 				new ByteArrayInputStream(event("cat notes.md", cut("x\n"))), output,
 				new PrintStream(error, true, UTF_8), Yielding.waiting(), GitProjects.NOT_IGNORING);
 
@@ -892,9 +894,9 @@ public final class CodexPostToolUseHookTest
 			Path saved = savedOutput(project.resolve(".cat/sessions").resolve(OTHER_ID).resolve("temp"), true);
 
 			requireUnchanged(invoke(CommandShell.POSIX, new ByteArrayInputStream(event(SESSION_ID, OTHER_ID,
-				"cat notes.md", cut("x\n"))), fixture.environment(), TemporaryDirectories::deleteContents));
+				"cat notes.md", cut("x\n"))), fixture.environment(), CodexPostToolUseHookTest::empty));
 			requireUnchanged(invoke(CommandShell.POSIX, new ByteArrayInputStream(event(SESSION_ID, OTHER_ID,
-				readPart(saved, "1"), lastPart("z", saved))), fixture.environment(), TemporaryDirectories::deleteContents));
+				readPart(saved, "1"), lastPart("z", saved))), fixture.environment(), CodexPostToolUseHookTest::empty));
 
 			requireThat(saved, "saved").isRegularFile();
 			requireThat(readOutput(saved, fixture.thread(OTHER_ID)), "readOutput").endsWith(". The file is kept]\n");
@@ -964,7 +966,7 @@ public final class CodexPostToolUseHookTest
 
 			requireUnchanged(fixture.invoke("cat notes.md", cut("x\n")));
 			requireUnchanged(invoke(CommandShell.POSIX, new ByteArrayInputStream(event(OTHER_ID, null,
-				readPart(saved, "1"), lastPart("z", saved))), fixture.environment(), TemporaryDirectories::deleteContents));
+				readPart(saved, "1"), lastPart("z", saved))), fixture.environment(), CodexPostToolUseHookTest::empty));
 
 			requireThat(saved, "saved").isRegularFile();
 		}
@@ -985,7 +987,7 @@ public final class CodexPostToolUseHookTest
 			Fixture fixture = fixture(cleanup, true);
 
 			requireUnchanged(fixture.invoke("cat notes.md", cut("x".repeat(3 * 1024 * 1024))));
-			requireUnchanged(fixture.invokeLastPart(TemporaryDirectories::deleteContents));
+			requireUnchanged(fixture.invokeLastPart(CodexPostToolUseHookTest::empty));
 
 			requireThat(fixture.saved(), "saved").isRegularFile();
 		}
@@ -1012,7 +1014,7 @@ public final class CodexPostToolUseHookTest
 					if (recordedCut)
 						Files.createFile(Path.of(fixture.saved() + ".kept"));
 
-					requireUnchanged(fixture.invokeLastPart(TemporaryDirectories::deleteContents));
+					requireUnchanged(fixture.invokeLastPart(CodexPostToolUseHookTest::empty));
 
 					requireThat(fixture.saved(), "saved").withContext(inSession, "inSession").
 						withContext(recordedCut, "recordedCut").isRegularFile();
@@ -1086,7 +1088,7 @@ public final class CodexPostToolUseHookTest
 					{
 						if (first.getAndSet(false))
 							await(bothDeleting);
-						TemporaryDirectories.deleteContents(folder);
+						empty(folder);
 					});
 				};
 
@@ -1098,6 +1100,82 @@ public final class CodexPostToolUseHookTest
 
 				fixture.requireGone();
 			}
+		}
+	}
+
+	/**
+	 * Returns the ways in which a folder can be a link to another folder.
+	 *
+	 * @return one case for each kind of link
+	 */
+	@DataProvider
+	public Object[][] folderLinks()
+	{
+		return new Object[][]{{FolderLink.SYMBOLIC_LINK}, {FolderLink.JUNCTION}};
+	}
+
+	/**
+	 * Verifies that a result that shows the last part of a saved output deletes nothing when the session's temporary
+	 * directory is a link, and reports the link to the user.
+	 *
+	 * @param link how the temporary directory leads elsewhere
+	 * @throws IOException if the test folders cannot be used
+	 */
+	@Test(dataProvider = "folderLinks")
+	public void keepsOutputBehindLinkedTemporary(FolderLink link) throws IOException
+	{
+		// Requirement: R-W13
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("post-tool-use-test-")).toRealPath();
+			Path temporary = root.resolve("project/.cat/sessions").resolve(SESSION_ID).resolve("temp");
+			Path saved = savedOutput(temporary, true);
+			Path outside = root.resolve("outside");
+			link.swapIn(temporary, outside, outside);
+
+			HookResult hook = invoke(CommandShell.POSIX, BIN + "run-part <<'EOF'\nls\nEOF", lastPart("a", saved),
+				Map.of());
+
+			Path target = outside.resolve(temporary.relativize(saved));
+			requireThat(target, "savedOutputAtTarget").withContext(hook.error(), "error").isRegularFile();
+			requireThat(Files.exists(target.resolveSibling("output.txt.deleted")), "recordAtTarget").isFalse();
+			requireThat(hook.error(), "error").contains(temporary + " is a link");
+			requireThat(JSON.readTree(hook.output()).path("systemMessage").asString(), "systemMessage").
+				contains(temporary + " is a link");
+		}
+	}
+
+	/**
+	 * Verifies that a deletion whose output folder is swapped for a link after its files are deleted records nothing
+	 * where the link leads, removes the link and tells the user.
+	 *
+	 * @param link how the output folder leads elsewhere
+	 * @throws IOException if the test folders cannot be used
+	 */
+	@Test(dataProvider = "folderLinks")
+	public void recordsNothingBehindSwappedFolder(FolderLink link) throws IOException
+	{
+		// Requirement: R-W13
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Fixture fixture = fixture(cleanup, true);
+			Path root = cleanup.add(Files.createTempDirectory("post-tool-use-outside-")).toRealPath();
+			Path outside = Files.createDirectory(root.resolve("outside"));
+			Path folder = fixture.saved().getParent();
+
+			HookResult hook = fixture.invokeLastPart(emptied ->
+			{
+				empty(emptied);
+				link.swapIn(emptied, root.resolve("moved"), outside);
+			});
+
+			try (Stream<Path> entries = Files.list(outside))
+			{
+				requireThat(entries.toList(), "outsideEntries").withContext(hook.error(), "error").isEmpty();
+			}
+			requireThat(hook.error(), "error").contains("CAT removed a link at " + folder);
+			requireThat(JSON.readTree(hook.output()).path("systemMessage").asString(), "systemMessage").
+				contains("CAT removed a link at " + folder);
 		}
 	}
 
@@ -1124,11 +1202,11 @@ public final class CodexPostToolUseHookTest
 					{
 						if (first.getAndSet(false))
 						{
-							requireUnchanged(fixture.invokeLastPart(TemporaryDirectories::deleteContents));
+							requireUnchanged(fixture.invokeLastPart(CodexPostToolUseHookTest::empty));
 							if (losesEntry)
 								Files.delete(fixture.saved());
 						}
-						TemporaryDirectories.deleteContents(folder);
+						empty(folder);
 					});
 
 					requireUnchanged(hook);
@@ -1669,7 +1747,7 @@ public final class CodexPostToolUseHookTest
 		Map<String, String> environment)
 	{
 		return invoke(shell, new ByteArrayInputStream(event(command, result)), environment,
-			TemporaryDirectories::deleteContents);
+			CodexPostToolUseHookTest::empty);
 	}
 
 	/**
@@ -1681,7 +1759,7 @@ public final class CodexPostToolUseHookTest
 	 */
 	private static HookResult invoke(CommandShell shell, ByteArrayInputStream input)
 	{
-		return invoke(shell, input, Map.of(), TemporaryDirectories::deleteContents);
+		return invoke(shell, input, Map.of(), CodexPostToolUseHookTest::empty);
 	}
 
 	/**
@@ -1717,6 +1795,17 @@ public final class CodexPostToolUseHookTest
 			throw new UncheckedIOException(e);
 		}
 		return new HookResult(output.toString(UTF_8), error.toString(UTF_8));
+	}
+
+	/**
+	 * Deletes the files of a saved output's folder as the hook's entry point does.
+	 *
+	 * @param folder the folder
+	 * @throws IOException if an entry cannot be deleted
+	 */
+	private static void empty(Path folder) throws IOException
+	{
+		SessionDirectory.emptyFolder(folder, Yielding.waiting());
 	}
 
 	/**

@@ -148,6 +148,39 @@ public final class RealPaths
 	}
 
 	/**
+	 * Returns the outermost link, as {@link #findPassedLink(Path)} defines it, among the parts of a path that are below a
+	 * folder. The folder and the parts above it are not tested, because they may be links, such as those through which
+	 * a user reaches a project.
+	 *
+	 * @param folder an absolute folder
+	 * @param path   the folder or a path below it
+	 * @return the link, which is {@code path} or a folder above it, or empty if no part below {@code folder} that exists
+	 *         is a link
+	 * @throws NullPointerException     if any argument is null
+	 * @throws IllegalArgumentException if {@code folder} is relative, or {@code path} is neither {@code folder} nor below
+	 *                                  it
+	 * @throws IOException              if the attributes of a part itself cannot be read
+	 */
+	public static Optional<Path> findPassedLinkBelow(Path folder, Path path) throws IOException
+	{
+		requireThat(folder, "folder").isNotNull();
+		requireThat(path, "path").isNotNull();
+		requireThat(folder.isAbsolute(), "folder.isAbsolute()").isTrue();
+		requireThat(path.startsWith(folder), "path.startsWith(folder)").isTrue();
+		// A path relative to itself has one empty part, which stands for the folder
+		if (path.equals(folder))
+			return Optional.empty();
+		Path part = folder;
+		for (Path step : folder.relativize(path))
+		{
+			part = part.resolve(step);
+			if (isPassedLink(part))
+				return Optional.of(part);
+		}
+		return Optional.empty();
+	}
+
+	/**
 	 * Indicates whether an entry is a link itself, as {@link #findPassedLink(Path)} defines. The parts above the entry
 	 * are not tested, so the result is meaningful only when none of the parts that the caller cares about is a link.
 	 *

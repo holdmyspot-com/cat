@@ -3678,11 +3678,6 @@ public final class SessionRequestBroker implements Closeable
 		implements Site
 	{
 		/**
-		 * Carries out the nested session's worktree requests.
-		 */
-		private static final WorktreeService WORKTREES = new WorktreeService(new GitWorktreeRegistrar());
-
-		/**
 		 * Creates the site of a nested session.
 		 *
 		 * @param nestedSession the requesting nested session
@@ -3983,7 +3978,8 @@ public final class SessionRequestBroker implements Closeable
 				return WorktreeResponse.refused("Campaign " + request.campaign() + " lies in more than one CAT " +
 					"session directory of the nested session's project, so CAT cannot tell which campaign the request names.");
 			}
-			return WORKTREES.serve(request, project, campaigns.getFirst().getParent(), Optional.empty());
+			WorktreeService worktrees = new WorktreeService(new GitWorktreeRegistrar(manager.replacer()));
+			return worktrees.serve(request, project, campaigns.getFirst().getParent(), Optional.empty());
 		}
 
 		/**

@@ -725,7 +725,7 @@ public abstract class MainOptimizerCommandScope extends AbstractOptimizerCommand
 			if (forks == null)
 			{
 				forks = new GitForks(fileReplacer.getValue(), new WorktreeRequestClient(this::worktreeChannel,
-					new GitWorktreeRegistrar(), json(), waiting().every(SessionRequestForwarder.RESPONSE_POLL)));
+					new GitWorktreeRegistrar(fileReplacer()), json(), waiting().every(SessionRequestForwarder.RESPONSE_POLL)));
 			}
 			return forks;
 		}

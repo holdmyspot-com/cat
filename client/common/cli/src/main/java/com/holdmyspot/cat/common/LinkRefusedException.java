@@ -4,9 +4,9 @@ import java.io.IOException;
 import java.io.Serial;
 
 /**
- * Reports that a link stands, or has stood, where CAT was about to write, and that CAT neither writes through it nor
- * removes it. The message names the link, or the entry that a link took CAT's write away from, and is meant for the
- * user.
+ * Reports that a link stands, or has stood, where CAT was about to write or delete, and that CAT neither writes through
+ * it, deletes through it nor removes it. The message names the link, or the entry that a link took CAT's write away
+ * from, and is meant for the user.
  */
 public class LinkRefusedException extends IOException
 {

@@ -486,6 +486,16 @@ public final class NestedSessionManager
 	}
 
 	/**
+	 * Returns what replaces the nested sessions' manifests and output files.
+	 *
+	 * @return the replacer
+	 */
+	FileReplacer replacer()
+	{
+		return replacer;
+	}
+
+	/**
 	 * Returns a manager over the same root whose {@link #create(String) created} runs all have one identifier, so that
 	 * each nested session lives at the same path as the one before it. The caller must empty the nested session's
 	 * directory before every nested session, and must keep it from running two nested sessions at once.

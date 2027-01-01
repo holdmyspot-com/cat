@@ -7,6 +7,7 @@ import com.holdmyspot.cat.common.LinkFreeFolder;
 import com.holdmyspot.cat.common.LinkRefusedException;
 import com.holdmyspot.cat.common.LinkedSessionFolderException;
 import com.holdmyspot.cat.common.Platform;
+import com.holdmyspot.cat.common.PortableFiles;
 import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.fakes.test.Yielding;
 import com.holdmyspot.cat.common.secrets.LinkFreeFolderSecrets;
@@ -14,6 +15,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.channels.ClosedByInterruptException;
 import java.nio.file.AccessDeniedException;
+import java.nio.file.DirectoryNotEmptyException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
@@ -92,6 +94,23 @@ public final class LinkFreeFolderTest
 			{true, FolderLink.SYMBOLIC_LINK},
 			{true, FolderLink.JUNCTION}
 		};
+	}
+
+	/**
+	 * Returns each deletion with each way in which entries are reached and each kind of link to a folder.
+	 *
+	 * @return the deletion, whether every entry is reached by path, and the kind of link
+	 */
+	@DataProvider
+	public Object[][] deletionsAccessesAndLinks()
+	{
+		List<Object[]> cases = new ArrayList<>();
+		for (Deletion deletion : Deletion.values())
+		{
+			for (Object[] access : entryAccessesAndLinks())
+				cases.add(new Object[]{deletion, access[0], access[1]});
+		}
+		return cases.toArray(new Object[0][]);
 	}
 
 	/**
@@ -792,6 +811,236 @@ public final class LinkFreeFolderTest
 	}
 
 	/**
+	 * Verifies that deleting a folder deletes its files, its read-only entries and the links that it holds, and keeps
+	 * what those links lead to.
+	 *
+	 * @param byPath indicates whether every entry is reached by path
+	 * @param link   the kind of link to a folder
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test(dataProvider = "entryAccessesAndLinks")
+	public void deletionKeepsWhatLinksLeadTo(boolean byPath, FolderLink link) throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-link-free-"));
+			Path project = Files.createDirectory(root.resolve("project"));
+			Path temporary = Files.createDirectories(project.resolve(SESSION).resolve("temp"));
+			Path outside = Files.createDirectory(root.resolve("outside"));
+			Path theirs = Files.writeString(outside.resolve("theirs"), "theirs", UTF_8);
+			Path nested = Files.createDirectory(temporary.resolve("nested"));
+			link.create(nested.resolve("folder-link"), outside);
+			Files.createSymbolicLink(nested.resolve("file-link"), theirs);
+			PortableFiles.setReadOnly(Files.writeString(nested.resolve("read-only"), "ours", UTF_8));
+			PortableFiles.setReadOnly(nested);
+
+			newFolder(project, byPath).deleteRecursively(temporary);
+
+			requireThat(Files.exists(temporary, LinkOption.NOFOLLOW_LINKS), "temporaryExists").isFalse();
+			requireRegularFile(theirs, "theirs");
+		}
+	}
+
+	/**
+	 * Verifies that a link at the entry to delete is deleted itself, and that what it leads to stays.
+	 *
+	 * @param deletion the deletion
+	 * @param byPath   indicates whether every entry is reached by path
+	 * @param link     the kind of link
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test(dataProvider = "deletionsAccessesAndLinks")
+	public void linkAtDeletedEntryIsNotFollowed(Deletion deletion, boolean byPath, FolderLink link) throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-link-free-"));
+			Path project = Files.createDirectory(root.resolve("project"));
+			Path session = Files.createDirectories(project.resolve(SESSION));
+			Path outside = Files.createDirectory(root.resolve("outside"));
+			Path theirs = Files.writeString(outside.resolve("theirs"), "theirs", UTF_8);
+			Path entry = session.resolve("temp");
+			link.create(entry, outside);
+
+			deletion.delete(newFolder(project, byPath), entry);
+
+			requireThat(Files.exists(entry, LinkOption.NOFOLLOW_LINKS), "entryExists").isFalse();
+			requireRegularFile(theirs, "theirs");
+		}
+	}
+
+	/**
+	 * Verifies that a deletion is refused when a folder above the entry is a link.
+	 *
+	 * @param deletion the deletion
+	 * @param byPath   indicates whether every entry is reached by path
+	 * @param link     the kind of link
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test(dataProvider = "deletionsAccessesAndLinks", expectedExceptions = LinkRefusedException.class,
+		expectedExceptionsMessageRegExp = ".* is a link, and CAT deletes nothing through it\\..*")
+	public void linkAboveDeletedEntryRefusesDeletion(Deletion deletion, boolean byPath, FolderLink link)
+		throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-link-free-"));
+			Path project = Files.createDirectory(root.resolve("project"));
+			Path session = Files.createDirectories(project.resolve(SESSION));
+			Path outside = Files.createDirectory(root.resolve("outside"));
+			Path theirs = Files.writeString(Files.createDirectory(outside.resolve("nested")).resolve("theirs"), "theirs",
+				UTF_8);
+			link.create(session.resolve("temp"), outside);
+
+			try
+			{
+				deletion.delete(newFolder(project, byPath), session.resolve("temp/nested"));
+			}
+			finally
+			{
+				requireRegularFile(theirs, "theirs");
+			}
+		}
+	}
+
+	/**
+	 * Verifies that a deletion is refused when {@code .cat} or {@code .cat/sessions} above the entry are links.
+	 *
+	 * @param kept the folder that is a link, relative to the project
+	 * @param link the kind of link
+	 * @throws IOException if the deletion is refused
+	 */
+	@Test(dataProvider = "keptFolderLinks", expectedExceptions = LinkedSessionFolderException.class)
+	public void linkedSessionFolderRefusesDeletion(String kept, FolderLink link) throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-link-free-"));
+			Path project = Files.createDirectory(root.resolve("project"));
+			Path outside = Files.createDirectory(root.resolve("outside"));
+			Path theirs = Files.createDirectories(outside.resolve(Path.of(kept).relativize(Path.of(SESSION))));
+			Path linked = project.resolve(kept);
+			Files.createDirectories(linked.getParent());
+			link.create(linked, outside);
+
+			try
+			{
+				new LinkFreeFolder(project, Yielding.waiting()).deleteRecursively(project.resolve(SESSION));
+			}
+			finally
+			{
+				requireThat(theirs, "theirs").isDirectory();
+			}
+		}
+	}
+
+	/**
+	 * Verifies that a folder that is swapped for a link while its parent is being deleted loses nothing where the link
+	 * leads.
+	 *
+	 * @param byPath indicates whether every entry is reached by path
+	 * @param link   the kind of link
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test(dataProvider = "entryAccessesAndLinks", expectedExceptions = LinkRefusedException.class,
+		expectedExceptionsMessageRegExp = ".* is a link, and CAT deletes nothing through it\\..*")
+	public void folderSwappedDuringDeletionIsRefused(boolean byPath, FolderLink link) throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-link-free-"));
+			Path project = Files.createDirectory(root.resolve("project"));
+			Path temporary = Files.createDirectories(project.resolve(SESSION).resolve("temp"));
+			Path nested = Files.createDirectory(temporary.resolve("nested"));
+			Path outside = Files.createDirectory(root.resolve("outside"));
+			Path theirs = Files.writeString(outside.resolve("theirs"), "theirs", UTF_8);
+			Path moved = root.resolve("moved");
+			LinkFreeFolder folder = newFolder(project, byPath);
+
+			try
+			{
+				LinkFreeFolderSecrets.getLinkFreeFolderAccess().deleteRecursively(folder, temporary, opened ->
+				{
+					if (opened.equals(nested))
+						link.swapIn(nested, moved, outside);
+				});
+			}
+			finally
+			{
+				requireRegularFile(theirs, "theirs");
+			}
+		}
+	}
+
+	/**
+	 * Verifies that a folder that is swapped for a link while a folder below it is being deleted loses nothing where the
+	 * link leads.
+	 *
+	 * @param byPath indicates whether every entry is reached by path
+	 * @param link   the kind of link
+	 * @throws IOException if the test filesystem cannot be used
+	 */
+	@Test(dataProvider = "entryAccessesAndLinks", expectedExceptions = LinkRefusedException.class,
+		expectedExceptionsMessageRegExp = ".* is a link, and CAT deletes nothing through it\\..*")
+	public void folderSwappedAboveDeletionLosesNothing(boolean byPath, FolderLink link) throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-link-free-"));
+			Path project = Files.createDirectory(root.resolve("project"));
+			Path temporary = Files.createDirectories(project.resolve(SESSION).resolve("temp"));
+			Path nested = Files.createDirectory(temporary.resolve("nested"));
+			Files.writeString(nested.resolve("ours"), "ours", UTF_8);
+			Path outside = Files.createDirectory(root.resolve("outside"));
+			Path theirs = Files.writeString(Files.createDirectory(outside.resolve("nested")).resolve("ours"), "theirs",
+				UTF_8);
+			Path moved = root.resolve("moved");
+			LinkFreeFolder folder = newFolder(project, byPath);
+
+			try
+			{
+				LinkFreeFolderSecrets.getLinkFreeFolderAccess().deleteRecursively(folder, temporary, opened ->
+				{
+					if (opened.equals(nested))
+						link.swapIn(temporary, moved, outside);
+				});
+			}
+			finally
+			{
+				requireRegularFile(theirs, "theirs");
+			}
+		}
+	}
+
+	/**
+	 * Verifies that deleting a single entry keeps a folder that is not empty, and names it.
+	 *
+	 * @param byPath indicates whether every entry is reached by path
+	 * @throws IOException if the folder is not empty
+	 */
+	@Test(dataProvider = "entryAccesses", expectedExceptions = DirectoryNotEmptyException.class,
+		expectedExceptionsMessageRegExp = ".*temp")
+	public void deleteKeepsFolderThatIsNotEmpty(boolean byPath) throws IOException
+	{
+		try (TemporaryDirectories cleanup = new TemporaryDirectories())
+		{
+			Path root = cleanup.add(Files.createTempDirectory("cat-link-free-"));
+			Path project = Files.createDirectory(root.resolve("project"));
+			Path temporary = Files.createDirectories(project.resolve(SESSION).resolve("temp"));
+			Path ours = Files.writeString(temporary.resolve("ours"), "ours", UTF_8);
+
+			try
+			{
+				newFolder(project, byPath).delete(temporary);
+			}
+			finally
+			{
+				requireRegularFile(ours, "ours");
+			}
+		}
+	}
+
+	/**
 	 * Skips a test of the way that Windows does not use.
 	 */
 	private static void requireNotWindows()
@@ -952,6 +1201,42 @@ public final class LinkFreeFolderTest
 		try (Stream<Path> entries = Files.list(folder))
 		{
 			requireThat(entries.toList(), "entries").isEmpty();
+		}
+	}
+
+	/**
+	 * The ways in which {@link LinkFreeFolder} deletes.
+	 */
+	private enum Deletion
+	{
+		/**
+		 * A file, a link, or a folder with its contents.
+		 */
+		RECURSIVE,
+		/**
+		 * The contents of a folder.
+		 */
+		CONTENTS,
+		/**
+		 * A file, a link or an empty folder.
+		 */
+		SINGLE_ENTRY;
+
+		/**
+		 * Deletes an entry this way.
+		 *
+		 * @param folder the access to the project's files
+		 * @param entry  the entry
+		 * @throws IOException if the entry cannot be deleted
+		 */
+		void delete(LinkFreeFolder folder, Path entry) throws IOException
+		{
+			switch (this)
+			{
+				case RECURSIVE -> folder.deleteRecursively(entry);
+				case CONTENTS -> folder.deleteContents(entry);
+				case SINGLE_ENTRY -> folder.delete(entry);
+			}
 		}
 	}
 }

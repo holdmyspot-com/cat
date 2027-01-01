@@ -4,6 +4,7 @@ import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.require
 
 import com.holdmyspot.cat.common.ExclusiveFileLock;
 import com.holdmyspot.cat.common.FileLocks;
+import com.holdmyspot.cat.common.FileReplacer;
 import com.holdmyspot.cat.common.InstalledCopies;
 import com.holdmyspot.cat.common.LockFileOpener;
 import com.holdmyspot.cat.common.Pause;
@@ -916,7 +917,10 @@ public final class RequestServer
 				// Only one server serves the session, so no other server reads the files that this one deletes
 				Path probes = SandboxProbes.folder(directory, session.configurationDirectory(), tools.json());
 				SandboxProbes.recreate(probes);
-				serve(session, directory, probes, bound, host, errors, tools.fileLocks(), cleanup, comparison);
+				WorktreeService worktrees = new WorktreeService(
+					new GitWorktreeRegistrar(FileReplacer.retrying(tools.waiting())));
+				serve(session, directory, probes, bound, host, errors, tools.fileLocks(), worktrees, cleanup,
+					comparison);
 			}
 		}
 		return 0;
@@ -1055,14 +1059,15 @@ public final class RequestServer
 	 * @param host      what the plugin gives the server
 	 * @param errors    receives a line once the server serves the session
 	 * @param fileLocks coordinates startup and cleanup locks
+	 * @param worktrees carries out the session's worktree requests
 	 * @param cleanup removes temporary policy probe directories
 	 * @param comparison binds a native hook comparison if the serving plugin supports it
 	 * @throws IOException if the request directories cannot be created, the login service cannot start or a request
 	 *                     cannot be answered
 	 */
 	private static void serve(Session session, SessionDirectory directory, Path probes, ChildBound bound, Host host,
-		PrintWriter errors, FileLocks fileLocks, TemporaryDirectories cleanup, Optional<ComparisonHost> comparison)
-		throws IOException
+		PrintWriter errors, FileLocks fileLocks, WorktreeService worktrees, TemporaryDirectories cleanup,
+		Optional<ComparisonHost> comparison) throws IOException
 	{
 		// The server chooses the folders of the session's requests here, and passes their real paths to the runners that
 		// it starts, so that a runner refuses a folder that a link has moved since
@@ -1076,7 +1081,7 @@ public final class RequestServer
 		try (LoginRunners runners = LoginRunners.start(session, bound, host))
 		{
 			ServerSite site = new ServerSite(requests, responses, slots, fileLocks, bound, session.askingThread(),
-				directory, new WorktreeService(new GitWorktreeRegistrar()), host.harness(), runners, cleanup,
+				directory, worktrees, host.harness(), runners, cleanup,
 				comparison.map(service -> withCheckedGit(service.open(session, bound,
 					harness -> runners.forLaunch(null).select(harness)), bound, session.askingThread(), host.git())),
 				host.sandboxStatus(), probes, host.git());

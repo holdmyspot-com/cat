@@ -391,7 +391,7 @@ It never deletes unrelated settings, agents that CAT does not own, or your own f
 When the harness program that the first install recorded no longer exists, uninstall cannot
 unregister the plugin: it removes everything else and reports `uninstalled` with `"unregistered": false`.
 
-## What CAT's hooks write in a project
+## What CAT writes and deletes in a project
 
 CAT's hooks write a session's files below `.cat/sessions/<session-id>/` in the project, and add the line
 `/.cat/sessions/` to the project's `.gitignore` when Git does not ignore that folder already. The project folder itself
@@ -414,21 +414,37 @@ call shows you a warning that names the link. Claude Code gives a hook that runs
 a message, so that hook writes them to its error output. A CAT command that opens a session's folder names a removed
 link with its error messages.
 
-On Linux, CAT creates and moves files relative to the folders that it checked and holds open, so a folder that another
-process swaps for a link after the check receives nothing. A swap while CAT creates a folder can leave an empty folder
-where the link leads. On Windows, and possibly on macOS, CAT reaches a file by its path: it creates the file empty,
-checks the path and only then writes the content. A process that swaps a folder for a link and back more than once,
-between those steps, can still receive content outside the project.
+CAT also deletes files below the project: when a session starts, the folders of earlier sessions that their harness no
+longer keeps, with the worktrees of their prompt optimizer campaigns; when a Claude Code session ends, its rules files;
+a campaign's worktree that a command removes or creates again; and the outputs that it saved for a Codex agent. A link
+could send a deletion elsewhere: if the `temp` folder of an earlier session led to your home folder, a removal of that
+session's folder that followed the link would delete your files. CAT deletes nothing behind a link in the project:
+
+| What CAT finds | What it does |
+| --- | --- |
+| A link on the way to a campaign's worktree, such as a `worktree` folder that is a link to another worktree | Creates, removes and repairs no worktree through it, and names the link. It keeps the folder of an earlier session that holds such a worktree. |
+| Another link where a file or folder that it deletes belongs, or inside a folder that it deletes | Deletes the link itself and leaves what the link led to unchanged. |
+| Another link on the way to a file or folder that it is to delete | Deletes nothing through it and names the link. |
+
+A hook that deletes an earlier session's folder or a session's rules files writes what it could not delete to its error
+output.
+
+On Linux, CAT creates, moves and deletes files relative to the folders that it checked and holds open, so a folder that
+another process swaps for a link after the check receives nothing and loses nothing. A swap while CAT creates a folder
+can leave an empty folder where the link leads. On Windows, and possibly on macOS, CAT reaches a file by its path: it
+creates the file empty, checks the path and only then writes the content, and it checks a path before it deletes by it. A
+process that swaps a folder for a link and back more than once, between the steps of a write, can still receive content
+outside the project, and one that swaps a folder for a link between the check and the deletion can still delete a file
+there. On every platform, Git creates a campaign's worktree by its path, so a folder that a process swaps for a link
+after CAT checked it can still receive the worktree's files.
 
 CAT deletes an output that it saved for a Codex agent once the agent has read its last part. When Codex cuts a tool's
 result, CAT keeps the outputs instead. Codex's hook that runs after a tool call records the cut with an empty file in the
 session's folder and another in the temporary folder, which `TMPDIR` or `TEMP` names, or else Java's default. When a
 link on the way to the temporary folder lies in a folder that you can write, the hook creates no file there and warns
 you, and CAT may then delete a saved output that the session still needs. To prevent that, name in the variable the
-folder that the link leads to.
-
-This protection covers what the hooks create and change, not what CAT deletes, nor the empty file with which Codex's
-hook records that it deleted a saved output.
+folder that the link leads to. For the same reason, CAT leaves a saved output outside the project in place, and warns
+you, when such a link is on the way to it.
 
 ## Runners' isolation
 

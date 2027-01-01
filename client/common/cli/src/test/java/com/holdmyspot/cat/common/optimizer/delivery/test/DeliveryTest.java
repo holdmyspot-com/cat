@@ -2851,7 +2851,7 @@ public final class DeliveryTest
 		 */
 		Forks forks()
 		{
-			return new GitForks(Yielding.fileReplacer(), new GitWorktreeRegistrar());
+			return new GitForks(Yielding.fileReplacer(), new GitWorktreeRegistrar(Yielding.fileReplacer()));
 		}
 
 		/**

@@ -8,14 +8,12 @@ import com.holdmyspot.cat.common.Platform;
 import com.holdmyspot.cat.common.SessionDirectory;
 import com.holdmyspot.cat.common.SessionIgnore;
 import com.holdmyspot.cat.common.Pause;
-import com.holdmyspot.cat.common.TemporaryDirectories;
 import com.holdmyspot.cat.common.ToolScope;
 import com.holdmyspot.cat.common.Waiting;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.io.PrintStream;
-import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
@@ -59,10 +57,10 @@ import tools.jackson.databind.json.JsonMapper;
  * The record in the temporary folder is not created, and the hook reports that, when a link on the way to that folder
  * lies in a folder that this user can write.
  * <p>
- * When recording a cut removes a link, or refuses to write through one, the response names the link in its
- * {@code systemMessage}, which Codex shows the user as a warning rather than giving it to the agent. When recording a
- * cut creates the thread's CAT session directory and CAT adds its lines to the project's {@code .gitignore}, or cannot,
- * that message says so too.
+ * When recording a cut or deleting a saved output removes a link, or refuses to write or delete through one, the
+ * response names the link in its {@code systemMessage}, which Codex shows the user as a warning rather than giving it
+ * to the agent. When recording a cut creates the thread's CAT session directory and CAT adds its lines to the project's
+ * {@code .gitignore}, or cannot, that message says so too.
  * <p>
  * The position at which the repeated part starts is the one that the first {@code read-part} call of the command names.
  * The words of a call end at an unquoted line break, at a redirection or at a character that ends a command, and a call
@@ -82,8 +80,10 @@ import tools.jackson.databind.json.JsonMapper;
  * line already tells the agent that the file is gone. In a CAT session directory, it keeps the folder and creates the
  * empty file {@code <path>.deleted} in it, from which {@code read-part} knows why the output is gone; the folder is
  * removed with the session directory. Elsewhere, where no CAT session removes it, the hook removes the folder too and
- * keeps no record of the deletion. Output whose last part the agent never sees uncut stays, as does all output while
- * Codex runs no hooks. Every other result passes unchanged.
+ * keeps no record of the deletion. The hook deletes the output's files as {@link SessionDirectory#emptyFolder} does,
+ * which deletes nothing behind a link, and creates {@code <path>.deleted} as {@link SessionDirectory#createEmptyFile}
+ * does. Output whose last part the agent never sees uncut stays, as does all output while Codex runs no hooks. Every
+ * other result passes unchanged.
  * <p>
  * The hooks of commands that run at once may run at once, on the same saved output too: each of those that delete the
  * output succeeds. A deletion that is retried stops when a cut has been recorded in the meantime. An output whose cut
@@ -179,7 +179,7 @@ public final class CodexPostToolUseHook
 
 	/**
 	 * Deletes everything in the folder of a saved output and keeps the folder, such as
-	 * {@link TemporaryDirectories#deleteContents(Path)}.
+	 * {@link SessionDirectory#emptyFolder}.
 	 */
 	@FunctionalInterface
 	public interface FolderEmptying
@@ -220,8 +220,9 @@ public final class CodexPostToolUseHook
 	public static void main(String[] args)
 	{
 		requireThat(args, "args").isNotNull();
+		Waiting waiting = Pause::sleeping;
 		run(args, CommandShell.current(), Platform.current().environment(System.getenv()),
-			TemporaryDirectories::deleteContents, System.in, System.out, System.err, Pause::sleeping);
+			folder -> SessionDirectory.emptyFolder(folder, waiting), System.in, System.out, System.err, waiting);
 	}
 
 	/**
@@ -231,9 +232,9 @@ public final class CodexPostToolUseHook
 	 * stays, and {@code <path>.deleted} is not created for it.
 	 * <p>
 	 * The hook writes a response only to replace a cut result, through {@code decision} and {@code reason}, or to tell
-	 * the user through {@code systemMessage} about the links that it removed or refused to write through, and about the
-	 * project's {@code .gitignore} when it creates the thread's CAT session directory. One response holds both when both
-	 * apply, and a response that holds only {@code systemMessage} leaves the result unchanged.
+	 * the user through {@code systemMessage} about the links that it removed or refused to write or delete through, and
+	 * about the project's {@code .gitignore} when it creates the thread's CAT session directory. One response holds both
+	 * when both apply, and a response that holds only {@code systemMessage} leaves the result unchanged.
 	 *
 	 * @param args a non-null empty command-line argument array
 	 * @param shell the shell that ran the agent's command, and that runs the command that the repaired result names
@@ -316,7 +317,12 @@ public final class CodexPostToolUseHook
 				return;
 			Optional<Path> saved = absolutePath(lastPart.group("path"));
 			if (saved.isPresent() && CodexRunPart.isSavedOutput(saved.get(), environment))
-				delete(saved.get(), threadId(event), environment, emptying);
+				delete(saved.get(), threadId(event), environment, emptying, notices, error, waiting);
+		}
+		catch (LinkRefusedException e)
+		{
+			notices.add(e.getMessage());
+			error.println("CAT " + EVENT_NAME + ": " + e.getMessage());
 		}
 		catch (IOException | IllegalArgumentException | JacksonException e)
 		{
@@ -490,7 +496,8 @@ public final class CodexPostToolUseHook
 		variables.put("CODEX_THREAD_ID", threadId);
 		try
 		{
-			createRecord(CodexRunPart.fallbackFolder(environment), threadId, notices, error, waiting);
+			Path record = CodexRunPart.cutRecord(CodexRunPart.fallbackFolder(environment), threadId);
+			createRecord(record, notices, error, waiting);
 		}
 		catch (IOException | InvalidPathException e)
 		{
@@ -505,7 +512,7 @@ public final class CodexPostToolUseHook
 			{
 				session.get().ignoreNotice().ifPresent(notice -> notices.add(notice.forUser()));
 				session.get().linkNotice().ifPresent(notices::add);
-				createRecord(session.get().temp(), threadId, notices, error, waiting);
+				createRecord(CodexRunPart.cutRecord(session.get().temp(), threadId), notices, error, waiting);
 			}
 		}
 		catch (IOException | InvalidPathException e)
@@ -515,20 +522,18 @@ public final class CodexPostToolUseHook
 	}
 
 	/**
-	 * Creates the record of a thread's cut in a folder, unless an earlier cut created it.
+	 * Creates the empty file that records a thread's cut or the deletion of a saved output, unless it exists.
 	 *
-	 * @param temporary the folder
-	 * @param threadId the thread's ID
+	 * @param record the file
 	 * @param notices receives what the user is to be told about each link that this call removes
 	 * @param error receives the name of each link that this call removes
 	 * @param waiting how the hook waits between the attempts of a retried operation
 	 * @throws IOException if the record cannot be created
 	 */
-	private static void createRecord(Path temporary, String threadId, List<String> notices, PrintStream error,
-		Waiting waiting) throws IOException
+	private static void createRecord(Path record, List<String> notices, PrintStream error, Waiting waiting)
+		throws IOException
 	{
-		Optional<String> notice =
-			SessionDirectory.createEmptyFile(CodexRunPart.cutRecord(temporary, threadId), waiting);
+		Optional<String> notice = SessionDirectory.createEmptyFile(record, waiting);
 		notice.ifPresent(links ->
 		{
 			error.println("CAT " + EVENT_NAME + ": " + links);
@@ -608,11 +613,15 @@ public final class CodexPostToolUseHook
 	 * @param threadId the ID of the thread that has seen the last part
 	 * @param environment the hook's environment
 	 * @param emptying deletes the files of the output's folder
-	 * @throws IOException if a file or the folder cannot be deleted, or the record of the deletion cannot be created; a
-	 *   deletion that fails is not recorded
+	 * @param notices receives what the user is to be told about each link that this call removes
+	 * @param error receives the name of each link that this call removes
+	 * @param waiting how the hook waits between the attempts of a retried operation
+	 * @throws LinkRefusedException if a link on the way to the output's folder is refused
+	 * @throws IOException          if a file or the folder cannot be deleted, or the record of the deletion cannot be
+	 *   created; a deletion that fails is not recorded
 	 */
-	private static void delete(Path saved, String threadId, Map<String, String> environment, FolderEmptying emptying)
-		throws IOException
+	private static void delete(Path saved, String threadId, Map<String, String> environment, FolderEmptying emptying,
+		List<String> notices, PrintStream error, Waiting waiting) throws IOException
 	{
 		// Looked up only once, since the deletion itself removes the mark
 		if (!CodexRunPart.hasDeletionMark(saved))
@@ -629,14 +638,12 @@ public final class CodexPostToolUseHook
 			{
 				emptying.empty(folder);
 				if (keepsFolder)
-					Files.createFile(saved.resolveSibling(CodexRunPart.SAVED_OUTPUT + CodexRunPart.DELETED_SUFFIX));
+				{
+					Path record = saved.resolveSibling(CodexRunPart.SAVED_OUTPUT + CodexRunPart.DELETED_SUFFIX);
+					createRecord(record, notices, error, waiting);
+				}
 				else
-					Files.delete(folder);
-				return;
-			}
-			catch (FileAlreadyExistsException _)
-			{
-				// Another hook recorded the deletion
+					SessionDirectory.deleteEmptyFolder(folder, waiting);
 				return;
 			}
 			catch (FileSystemException e)

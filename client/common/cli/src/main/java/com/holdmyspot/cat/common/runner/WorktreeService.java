@@ -3,6 +3,7 @@ package com.holdmyspot.cat.common.runner;
 import static io.github.cowwoc.requirements13.java.DefaultJavaValidators.requireThat;
 
 import com.holdmyspot.cat.common.optimizer.workspace.GitWorktreeRegistrar;
+import com.holdmyspot.cat.common.optimizer.workspace.WorktreeRefusedException;
 import com.holdmyspot.cat.common.optimizer.workspace.WorktreeRegistrar;
 import com.holdmyspot.cat.common.runner.policy.ParentPolicy;
 import com.holdmyspot.cat.common.runner.policy.PolicyRefusal;
@@ -93,6 +94,10 @@ final class WorktreeService
 				case REPAIR -> WorktreeResponse.repaired(registrar.repair(normalizedProject, campaign));
 			};
 		}
+		catch (WorktreeRefusedException e)
+		{
+			return WorktreeResponse.refused(e.getMessage());
+		}
 		catch (IOException e)
 		{
 			String message = e.getMessage();
@@ -119,14 +124,8 @@ final class WorktreeService
 		if (!worktree.startsWith(project))
 			return Optional.of(foreignCampaign(request.campaign()));
 		// The session's commands can write these entries, and a link among them could point a removal at any folder
-		Path relative = project.relativize(worktree);
-		Path entry = project;
-		for (Path name : relative)
-		{
-			entry = entry.resolve(name);
-			if (RealPaths.isLink(entry))
-				return Optional.of(foreignCampaign(request.campaign()));
-		}
+		if (RealPaths.findPassedLinkBelow(project, worktree).isPresent())
+			return Optional.of(foreignCampaign(request.campaign()));
 		if (!Files.isDirectory(campaign, LinkOption.NOFOLLOW_LINKS))
 			return Optional.of(foreignCampaign(request.campaign()));
 		if (request.operation() == WorktreeRequest.Operation.ADD && Files.exists(worktree, LinkOption.NOFOLLOW_LINKS))

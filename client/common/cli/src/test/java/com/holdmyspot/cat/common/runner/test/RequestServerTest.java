@@ -4593,6 +4593,36 @@ public final class RequestServerTest
 	}
 
 	/**
+	 * Verifies that the server refuses to remove a worktree whose registration is locked, with the reason, and leaves the
+	 * worktree and its registration.
+	 *
+	 * @throws IOException          if the fixture cannot be created or a request cannot be served
+	 * @throws InterruptedException if the test is interrupted
+	 */
+	@Test(timeOut = 60_000)
+	public void refusesLockedWorktreeRemoval() throws IOException, InterruptedException
+	{
+		try (Fixture fixture = new Fixture())
+		{
+			Git git = fixture.repository();
+			fixture.policy.allow(fixture.protectingGit());
+			Path campaign = Files.createDirectories(fixture.sessionDirectory().resolve("optimizer/c1"));
+			try (Fixture.Running server = fixture.start())
+			{
+				WorktreeRegistrar client = server.client();
+				client.add(fixture.project, campaign);
+				git.run("worktree", "lock", campaign.resolve("worktree").toString());
+
+				String message = refusal(() -> client.remove(fixture.project, campaign));
+
+				requireThat(message, "message").contains("is locked");
+				requireThat(campaign.resolve("worktree/README.md"), "readme").isRegularFile();
+				requireThat(TestRepositories.worktreeCount(git), "count").isEqualTo(2L);
+			}
+		}
+	}
+
+	/**
 	 * Verifies that the server refuses every worktree operation, with the reason and having changed nothing, for a
 	 * session whose sandbox protects the repository's configuration but lets its commands write the repository's
 	 * hooks, which Git runs.
@@ -4625,7 +4655,7 @@ public final class RequestServerTest
 			Git git = fixture.repository();
 			Path campaign = Files.createDirectories(fixture.sessionDirectory().resolve("optimizer/c1"));
 			Path worktree = campaign.resolve("worktree");
-			new GitWorktreeRegistrar().add(fixture.project, campaign);
+			new GitWorktreeRegistrar(Yielding.fileReplacer()).add(fixture.project, campaign);
 			// A repair of a worktree that is still linked needs no request, so link it elsewhere
 			Files.writeString(fixture.project.resolve(".git/worktrees/worktree/gitdir"),
 				"/moved/project/.cat/sessions/" + SESSION_ID + "/optimizer/c1/worktree/.git\n", StandardCharsets.UTF_8);

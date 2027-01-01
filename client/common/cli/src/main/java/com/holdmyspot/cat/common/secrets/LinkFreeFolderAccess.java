@@ -9,8 +9,8 @@ import java.util.function.Consumer;
 import java.util.function.Function;
 
 /**
- * Exposes how {@link LinkFreeFolder} creates folders and writes files step by step, and how it reaches entries by path,
- * to the tests of CAT's modules.
+ * Exposes how {@link LinkFreeFolder} creates folders, writes files and deletes entries step by step, and how it reaches
+ * entries by path, to the tests of CAT's modules.
  */
 public interface LinkFreeFolderAccess
 {
@@ -74,6 +74,18 @@ public interface LinkFreeFolderAccess
 	 * @throws IOException          if the folder cannot be created
 	 */
 	void createFolder(LinkFreeFolder folder, Path created, Consumer<Path> beforeOpen) throws IOException;
+
+	/**
+	 * Deletes an entry as {@link LinkFreeFolder#deleteRecursively(Path)} does, running an action before each folder below
+	 * the project is opened.
+	 *
+	 * @param folder     the access to the project's files
+	 * @param entry      an entry below the project
+	 * @param beforeOpen receives the path of each folder that is about to be opened
+	 * @throws NullPointerException if any argument is null
+	 * @throws IOException          if the entry cannot be deleted
+	 */
+	void deleteRecursively(LinkFreeFolder folder, Path entry, Consumer<Path> beforeOpen) throws IOException;
 
 	/**
 	 * Changes a file without writing into it, as CAT changes a project's {@code .gitignore}, running one action between
