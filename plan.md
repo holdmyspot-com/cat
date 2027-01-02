@@ -1466,7 +1466,7 @@ check alone cannot pass a claim about agent behavior. Record an unavailable tran
 | R-I335 | (User ruling, 2027-01-01; forms await approval.) When the requesting or new session is sandboxed, a key or token command is accepted only in a fixed form. | D404 | WI-520 to WI-522 | Tests listed in the item; not written yet. |
 | R-I336 | (User ruling, 2027-01-01.) A check that lists bad cases and was bypassed twice is replaced by a list of safe cases or one point that the build checks. | D401 | WI-510 to WI-528 | Tests listed in the item; not written yet. |
 | R-I337 | Git run in a session's results runs no program that the session chose. | D401 | WI-527 | Tests listed in the item; not written yet. |
-| R-I339 | To answer a `sandbox-status` request, the request server starts no program; for a Codex session it uses the release that it determined when it started. The asking command tests the folders that the reading leaves uncertain, in its own process, only when its own sandbox probe was denied. No CAT check uses the results, and the server never receives them. | §8, D415 | WI-569 | Tests listed in the item; not written yet. |
+| R-I339 | To answer a `sandbox-status` request, the request server starts no program; for a Codex session it uses the release that it determined when it started. The asking command tests the folders that the reading leaves uncertain, in its own process, only when its own sandbox proof (D407) was denied. No CAT check uses the results, and the server never receives them. | §8, D415 | WI-569 | Tests listed in the item; not written yet. |
 
 ## 4. Premise gates (WI-0)
 
@@ -14436,12 +14436,67 @@ items below cite.
   2. *Capacity files.* CAT keeps every capacity lock file and hold file directly in the lock folder, with the harness in the file name, and uses no subfolder. It opens each file without following a link and refuses one, naming it. It creates a hold file exclusively under a random name and renames it within that folder. It reads at most 64 KiB of a hold file. WI-450 step 5 protects the lock folder itself from being replaced.
   3. *Sandbox.*
      - The installer's rules file names only `request-server`, and CAT still recognizes and replaces the earlier two-entry file.
-     - For both harnesses, every command except `status` and `contract check` first tries to create a file in the probe folder. This includes `contract init` and `contract workspace`, through both entry points. CAT finds the folder from its own harness home, never from a file in the project.
-     - The command counts as sandboxed only when the probe's outcome is denied, as WI-569 step 1 defines it for
-    `SandboxProbes.stamp`. Both items use that one definition. If the write succeeds or the result is unclear, the command is refused and nothing changes.
-     - The probe folder is created by the request server or by a launcher outside a sandbox for a top-level session (WI-559). For a requested session, the runner creates it in that session's own harness home and denies its commands writes there. Claude Code needs a new `denyWrite` entry, because its requested sessions may write their whole home. Codex already makes the home's `plugins` folder read-only.
-     - `stop` is refused too and says to run it from a sandboxed session. Until WI-553, `--background` is refused on Codex.
-     - *`status` outside a sandbox* only reads. It completes no recorded removal, opens no lock for writing, creates no folder, changes no `.gitignore`, sends no request, and follows no link out of the project. `contract check` follows no link out of the draft.
+     - For both harnesses, every command first proves that a sandbox confines it, before it parses options. This
+       includes `status`, `stop`, `approve`, `contract check`, `contract init`, `contract workspace`, `harness-info`,
+       `harness-trial` and `generate-tier-mapping`, through both entry points. Only a request for usage help runs
+       without proof, and it prints fixed text.
+     - *Proof.* The command tries to create a file in the folder of the installed plugin that holds the running program
+       (the real path of `PluginDirectory.of`). The write must be denied, and an outside write must be recorded. No
+       environment variable, marker or project file chooses the folder. On Linux, the command holds the plugin folder
+       open and makes the record checks and the write through it. If it cannot, the outcome is unclear. Elsewhere it
+       does so where Java can hold a folder open.
+     - *Denied* means the write failed and the platform's own evidence holds:
+       - Linux: `/proc/self/status` shows `NoNewPrivs: 1` for the command itself, and the creation through the open
+         folder fails with `AccessDeniedException` or with the system's reason "Read-only file system". If the reason is
+         in another language, the outcome is unclear.
+       - macOS: the reason is "Operation not permitted". `AccessDeniedException` and "Read-only file system" are
+         unclear.
+       - Windows: the error is `AccessDeniedException`.
+
+       A missing folder, an existing file and every other failure are unclear. On every platform, the folder's
+       identity, owner, permissions and access list equal the saved state, before and after the write, and an outside
+       write is recorded as the next point says.
+     - *Outside-write record.* A record is an empty file named `.cat-session-record-<name>` directly in a plugin folder.
+       `<name>` is a UUID in canonical form, checked with `SessionDirectory.isSessionId` before it becomes part of a
+       path. Its owner may read and write it, so CAT does not take it for a sandbox placeholder file.
+       1. *Where.* After its own checks pass and it holds the session's server lock, the request server creates the
+          record in its own plugin folder. It also creates one in the plugin of each other harness that the session can
+          select, but only if the policy that it read denies the session's commands writes there. For a session that CAT
+          starts, the runner creates it in its own plugin folder and in the plugin copy of that session's home, after it
+          has made every plugin copy. Where no record can be created, the program says so, and the commands that run
+          from that folder are refused.
+       2. *State.* After its write succeeds, the writer saves the folder's identity, owner, permissions and Windows
+          access list in a second file, `.cat-session-state-<name>`, which it does not lock. It writes both files new
+          each time and never reuses one.
+       3. *Creating and deleting.* The writer creates each file exclusively and follows no link. It holds the folder
+          open until it has deleted its files. Where Java cannot hold a folder open, it checks before each creation and
+          deletion that the folder's real path and identity are unchanged, and otherwise changes nothing and reports it.
+          After it locks the record, it checks that the name still leads to the file that it holds, and otherwise tries
+          again for a limited time. When a server starts, it deletes only files directly in the folder that have one of
+          these two exact names and are regular files. It deletes a record only if it is empty and the server itself
+          could lock it, while it holds that lock; it deletes a state file only together with its record, or if it has
+          none.
+       4. *Reading.* Every copy, hash and comparison of a plugin folder leaves out files with these two exact names
+          directly in that folder, including the server's check of a requested plugin and the installer's copies. Only
+          `FileLocks` opens a record.
+       5. *Checking.* Before and after its write, the command requires that the record is a regular file and locked, and
+          that the folder's identity, owner, permissions and access list equal the saved state. Otherwise the outcome is
+          unclear.
+     - The record shows that this user can write the folder outside the sandbox. It replaces the earlier rules about
+       which owner, mode or access list the folder must have, and the check of free space. It does not replace the
+       comparison with the saved state. A folder that is read-only for every process, or that only an administrator may
+       write, gets no record, so every command is refused there.
+     - An unproven command is refused first, with fixed reasons. Only a proven command may then be refused for reasons
+       read from the policy or the transcript. The first refusal changes nothing, opens no command scope, starts no
+       program and reads no project, session or campaign file. It says to run the command from a sandboxed session whose
+       request server runs. In a session that a CAT runner started, it says that the runner has not recorded its write,
+       and not to start a request server.
+     - Code that served only unsandboxed `status` and `contract check` is removed. So are the probe folders that the
+       request server creates in other harness homes. The per-request probe files stay.
+     - The runner keeps denying a requested session's commands writes to the `plugins` folder of their own harness home.
+       Claude Code needs a `denyWrite` entry for this; Codex already makes the folder read-only.
+     - Until WI-553, `--background` is refused on Codex.
+     - Programs that start before this proof, in launchers and hooks, belong to WI-570.
 - **Files:**
   - `InstallerRules.java` (332-337) in `client/codex/installer/src/main/java/com/holdmyspot/cat/codex/installer/`.
   - `<codex>/optimizer/CodexOptimizerBoundary.java` (158-191).
@@ -14451,22 +14506,68 @@ items below cite.
   - `<common>/optimizer/cli/PromptOptimizerCli.java` (90, 172) and `Commands.java` (705, 779-810); `<common>/optimizer/proposal/ContractTools.java` (196-303) and `PromptTestInit.java` below `<common>/optimizer/`.
   - `ClaudeConnectionSettings.java` (923-944) in `client/claude/cli/src/main/java/com/holdmyspot/cat/claude/runner/` and `CodexConnectionConfiguration.java` (1734-1746) in `client/codex/cli/src/main/java/com/holdmyspot/cat/codex/runner/`.
   - `<common>/optimizer/cli/OptimizerCore.java` (1428-1453, 3685-3751), `<common>/optimizer/execution/Cleanup.java` (216-245, 328-354), `<common>/optimizer/execution/CampaignLock.java` (52-80) and `<common>/optimizer/store/FileCampaignStore.java` (312-322).
+  - `<common>/optimizer/cli/SandboxRequirement.java`, `<common>/optimizer/cli/AbstractOptimizerCommandScope.java`
+    (653-677), `<common>/runner/SandboxProbeWrite.java`, `<common>/runner/RequestServer.java` (846-985, 1253-1264),
+    `<common>/optimizer/workspace/PluginCopies.java`, `ClaudeOptimizerCommandScope.java`,
+    `CodexOptimizerCommandScope.java` (223), both runner CLIs, and the unsandboxed branches of `OptimizerCore.java`.
+    Reuse `<common>/FileLocks.java`.
+  - `docs/security-model.md` ("Prompt optimization needs a sandbox") and the shipped rule `prompt-optimizer.md`.
+  - `<common>/runner/RequestedPlugins.java`, `<common>/runner/LocalMarketplace.java` and
+    `<common>/runner/TreeCopy.java`, which leave the record
+    files out of every copy and comparison.
 - **Tests first:**
   - *Update:* `refusesWhileOldOptimizerRuns`, `refusesWhileOldRunnerRuns`, `refusesWhileOldServerHasRunningSession`, `refusalChangesNothing`, `stopsIdleServerOfEarlierRelease`, `stopsOwnServerAfterResultIsReturned`, `serverStartedDuringUpdateIsStopped`, `childStartedAfterCheckPreventsStop`, `serverOfDeletedVersionIsFound`, `invisibleProcessesRefuseUpdate`, `removesOptimizerOfRunningInstallersVersion`, `leavesServerOfCurrentRelease` (guard).
   - *`HarnessCapacityTest`:* `linkedLockFileCreatesNothingElsewhere`, `linkedHoldFileOverwritesNothing`, `capacityUsesNoSubfolder`, `linkedLockFileIsRefused`, `linkedHoldFileOverwritesNothingElsewhere`, `oversizedHoldFileIsRefused`.
   - *`IntegrationTest`:* `onlyRequestServerLeavesSandbox`, `updateReplacesRulesFileWithOptimizer`, `uninstallRemovesRulesFileWithOptimizer`. Change lines 550-552, and check 977 and 1622.
-  - *Optimizer, both harnesses:* `approveWithoutServerOutsideSandboxChangesNothing`, `stopOutsideSandboxChangesNothing`, `contractInitOutsideSandboxChangesNothing`, `contractWorkspaceOutsideSandboxChangesNothing`, `statusOutsideSandboxWritesNothing`, `missingProbeFolderIsRefused`, `linkedProbeFolderIsRefused`, `probeFolderWithoutWritePermissionIsRefused`, `contractToolsRunInSandboxedAuthorSession` (fails as soon as the refusal exists and the runner does not yet deny the folder), `sandboxedSessionStillRuns` (guard).
+  - *Optimizer, both harnesses:* `approveWithoutServerOutsideSandboxChangesNothing`, `stopOutsideSandboxChangesNothing`,
+    `contractInitOutsideSandboxChangesNothing`, `contractWorkspaceOutsideSandboxChangesNothing`,
+    `generateTierMappingOutsideSandboxChangesNothing`, `statusOutsideSandboxIsRefused`,
+    `contractCheckOutsideSandboxIsRefused`, `refusalReadsNoProjectFileAndStartsNoProgram`, `policyRefusalNeedsProof`,
+    `harnessHomeFromEnvironmentProvesNothing`.
+  - *Proof:* `inaccessibleFolderAboveInstallFolderIsUnclear`, `installFolderOnlyAdministratorsMayWriteIsUnclear`,
+    `readOnlyInstallFolderForEveryProcessIsUnclear`, `missingOutsideWriteRecordIsUnclear`,
+    `recordOfEndedServerIsUnclear`, `recordOfOtherSessionIsUnclear`, `folderThatCannotBeHeldOpenIsUnclear` (Linux),
+    `linkedRecordIsUnclear`, `missingProcessFlagIsUnclear` (Linux), `unknownWriteFailureIsUnclear`,
+    `translatedQuotaMessageIsUnclear`, `linkedInstallFolderIsProbedAtItsRealPath`.
+  - *Request server and runner:* `recordIsLockedWhileServerServes`, `recordIsDeletedWhenServerEnds`,
+    `unlockedRecordIsDeletedAtStart`, `runnerRecordsForRequestedSession`, `installedCatBaseKeepsItsHashWhileServerRuns`,
+    `updateSucceedsWithUnlockedRecord`, `requestedInstalledCatMatchesWhileServerRuns`,
+    `readingOwnPluginKeepsRecordLocked`, `linkedPluginFolderGetsNoRecord`, `movedPluginFolderChangesNothingElsewhere`,
+    `cleanupDeletesOnlyEmptyRecords`, `writableOtherPluginGetsNoRecord`, `concurrentServersKeepTheirRecords`,
+    `otherHarnessCommandFindsOwnersRecord`, `uninstallRemovesRecords`, and on Windows
+    `updateStopsServerThenDeletesFolderWithRecord` and a test that a folder which still cannot be deleted is reported.
+  - *Guards:* `statusInSandboxStillWorks`, `contractToolsRunInSandboxedAuthorSession`, `sandboxedSessionStillRuns`.
+  - Record a red result for each test that is not a guard before changing behavior. For each guard, remove its
+    condition, record the failure and restore it.
   - `ForkTest.diffWritesNothingInGitFolder`.
-  - `statusOutsideSandboxWritesNothing` covers a planted campaign folder that holds `removal` and one whose `driver.lock` is a link to a missing file. `statusOutsideSandboxFollowsNoLink`, `contractCheckFollowsNoLinkOutOfDraft`.
 - **Gate:** the common gate for WI-520 to WI-528, with `codex/installer` and `common/installer`. Live on Linux with Codex and the earlier rules file loaded:
   1. Update from inside the session, with one idle and one working earlier server.
   2. Start the optimizer by its old and its new path; neither writes outside the sandbox.
   3. Plant a link at `worktree-external`; its target stays unchanged.
   4. Run a small foreground campaign. Record whether the startup-hook comparison and delivery to `.codex` and `.agents` work. WI-554 depends on this.
   5. In each harness, a real contract author session runs `contract init` and `contract workspace`.
+  6. On Linux, in each harness, print the command's `NoNewPrivs` value, the error of the denied write and whether the
+     record is locked, inside and outside the sandbox. Inside, `status` works. Outside, `status` and `contract check`
+     are refused. If the flag is missing inside a sandbox, that harness stays refused on Linux. If it is present
+     outside, return to design review.
+  7. Outside the sandbox, remove the permissions of a folder above the plugin while a command runs. The command is
+     refused.
+  8. In a container that mounts the harness home read-only, and on Windows with an install that only an administrator
+     may write, every command is refused.
+  9. On native Windows, repeat item 6 without the flag in each Codex sandbox (`elevated`, `unelevated`, `mxc`). One that
+     gives another error stays refused.
+     In each Codex sandbox, try to change the access list, owner and name of the plugin folder and of each folder above
+     it. Then, outside the sandbox, add a deny entry after the server has started: the command is refused. Also check
+     that starting a sandbox does not itself change the access list; if it does, commands are refused there, and the
+     design returns to review. On macOS, the same probe tries to set the folder's "immutable" flag, because that flag
+     also gives "Operation not permitted" (inferred).
+  10. macOS stays unrun while its CI platforms are disabled. The result and the release notes say that the optimizer is
+      untested there and may refuse.
+  11. A `security-*` review approves the finished change.
 - **Related:** WI-557 closes links between two sandboxed sessions and takes over this item's earlier `WorkspaceTest` cases.
 - **Tier and dependencies:** `executor-xhigh`, one owner. Needs nothing.
-- **Status:** design recorded (2027-01-01); not started.
+- **Status:** part 2 is on `v1.0`. Part 1 and an earlier form of part 3 are implemented in clones and not integrated.
+  The proof was revised on 2027-01-02; its revised form is not started.
 
 ### WI-533 — A link planted in a repository's worktree list deletes nothing when Git prunes
 
@@ -14667,14 +14768,9 @@ items below cite.
   home.
 - **Change**, in this order:
   1. *Refactoring, same behavior.*
-     - `SandboxProbes.stamp` returns written, denied or unclear. Written: the file was created, even if filling it
-       failed. Denied: all of the following hold. The command finds its harness's configuration folder from its own
-       environment, and the marker names the same folder after links. The probe folder exists there, and no part of
-       the way to it below the configuration folder is a link. On Linux and macOS, the folder belongs to the
-       command's user and its mode lets that user write. The file system has free space. Creating the file failed
-       with an error other than "no such file" or "file exists". Unclear: everything else.
-     - The other callers of `stamp` ignore its result and send the same requests as before.
-     - `SandboxStatusRequest.publish` returns this outcome with the request's identifier.
+     - `SandboxProbes.stamp` and its callers stay as they are. Its file only tells the request server about one request,
+       and it is never the command's own proof.
+     - `SandboxStatusRequest.publish` still creates that file and returns the request's identifier.
      - `WritablePathEntries` gains two public operations: one returns the findings without a test, and one settles given
        findings with a given tester.
      - The server's answer becomes a JSON document in the response's existing `result` string, and the command writes the
@@ -14687,7 +14783,8 @@ items below cite.
   2. *The fix.*
      - The server leaves uncertain folders uncertain.
      - The command settles them with `WritablePathEntries`, `WriteProbeCommand.probe` and `WriteProbeCleanup` in its own
-       process, only after a denied probe. Otherwise it names the cause. The probe outcome and the folder tester are
+       process, only when the sandbox proof of WI-532 part 3 is denied. Otherwise it names the cause. This use of the
+       proof changes behavior, so it starts with its own failing test. The proof's outcome and the folder tester are
        passed into the status command's constructor, so tests can supply each outcome on every platform.
      - The command tests a folder only if its own `PATH` names it. It compares the answer's text with the folders
        that it resolved from its own `PATH`, and opens only its own path, never the answer's. Any other folder stays
@@ -14725,7 +14822,7 @@ items below cite.
   | A refused format version tells the user to quit and resume the session | `SandboxStatusCliTest.otherReleaseServerIsNamed` | The command passes on the format error |
   | The plugins hold `sandbox-status` and no `write-probe` | `RunnerLaunchersTest` | `write-probe` is packaged |
   | Guards: a written probe, an unclear probe or no uncertain folder creates no file, even when the answer lists folders | `SandboxStatusCliTest.writtenProbeTestsNothing`, `unclearProbeTestsNothing`, `settledFoldersAreNotTested` | No file is created |
-  | Guards: a marker that names another folder, a folder outside the command's `PATH` and a network folder in the answer are not tested or opened | `SandboxStatusCliTest.markerOfOtherFolderTestsNothing`, `folderOutsideOwnPathIsNotTested`, `networkFolderInAnswerIsNotOpened` | No file is created |
+  | Guards: a missing outside-write record, a folder outside the command's `PATH` and a network folder in the answer cause no test and no open | `SandboxStatusCliTest.missingOutsideWriteRecordTestsNothing`, `folderOutsideOwnPathIsNotTested`, `networkFolderInAnswerIsNotOpened` | No file is created |
   | Guard: a session that ran without a sandbox gets today's report | The existing tests of both harnesses | Passes |
 
 - **Gate:**
@@ -14747,18 +14844,102 @@ items below cite.
      `checkedClaude`, `untrustedProgram`, `readWriteTestLaunch`, `WriteTestLaunch`, `WRITE_TEST_TIMEOUT`, `write-probe`,
      `WriteProbeCommand.program`, `WriteProbeCommand.main` and `WriteProbeCommand.run`, except in `plan-history.md` and
      in the history of `design.md` and `plan.md`.
-  8. Live on native Windows: a command in Codex's `elevated` sandbox, which may run as another Windows user, still finds
-     the session's configuration folder.
+  8. Live on native Windows: in each Codex sandbox, including `elevated`, which may run as another Windows user,
+     `sandbox-status` proves its sandbox and settles an uncertain folder. Outside a sandbox it tests nothing.
   - macOS stays unrun while its CI platforms are disabled; the result says so.
 - **Release:** this fix goes into the small security release that ships first. It depends on the separate work item that
   makes the update end older CAT programs, including request servers (part 1 of WI-532): without it, a request server of
-  an earlier release keeps the gap. The release ships both.
+  an earlier release keeps the gap. The release ships both. That release also holds the proof commits of WI-532 part 3.
 - **Release notes:** name the problem. Tell the user to quit all Claude Code and Codex sessions before updating.
 - **Brief:** work in an own clone and in the brief's temporary folder; push nothing and start no hosted run; write no
   planning identifier in code, comments, tests or commit messages; do not wait for a usage window; hand back commits. The
   coordinator starts the Windows run.
-- **Tier and dependencies:** `executor-high`, one owner. Building it needs nothing; releasing it needs the update work
-  item named under **Release**. Not beside part 3 of WI-532: both use the definition of a denied probe in step 1.
+- **Tier and dependencies:** `executor-high`, one owner. Needs the sandbox proof of WI-532 part 3, which that item
+  builds as its own first commits. Releasing it also needs the update work item named under **Release**.
+- **Status:** not started.
+
+### WI-570 — URGENT: CAT's launchers and hooks start no program from the caller's `PATH`
+
+- **Outcome:** no CAT launcher, hook or installer script that runs outside the sandbox starts a program that a session
+  placed in a `PATH` folder. Java still receives the caller's `PATH`. A wrapper word that the harness strips in front of
+  the request server is not covered here; the next item covers it.
+- **Problem (read in the source; the attack was not run):**
+  - `launcher.sh.template` runs `env`, `sed`, `readlink` and `dirname` from the caller's `PATH` before Java starts.
+  - All four POSIX hooks start with `#!/usr/bin/env sh` and run `dirname`; two also run `cat`.
+  - Both macOS fragments run `getconf` by bare name. In the installer, that happens after the caller's `PATH` is
+    restored.
+  - Hooks run `git` from the caller's `PATH` when the session's `.cat/sessions/<session-id>/` folder does not exist. A
+    session can move that folder away.
+  - A session that may write a `PATH` folder ahead of the system folders can plant one of these programs. Hooks need no
+    approval to run.
+- **Change**, each part its own commits:
+  1. *Shell scripts.*
+     - Hooks start with `#!/bin/sh`.
+     - Launchers and hooks save the caller's `PATH` in a `cat_launcher_*` variable that is never exported. They set
+       `/usr/bin:/bin`, use `${0%/*}` instead of `dirname`, and restore `PATH` just before they start the plugin's own
+       launcher or Java. A `PATH` that was unset stays unset.
+     - Both macOS fragments call `/usr/bin/getconf`.
+     - Correct the Javadoc at `PluginLaunchers.java:52-53`.
+     - A launcher cannot undo variables that act before its first line. Protection against them rests on D133: a
+       variable assignment in front of the command keeps it sandboxed. Each harness release is checked for this.
+  2. *Hooks start no Git.* A hook decides from text whether to add `/.cat/sessions/` to `.gitignore`:
+     - It adds nothing unless an entry named `.git` exists in the project folder or a folder above it. It tests only
+       existence and never follows or reads that entry.
+     - It reads only the `.gitignore` of the project's root folder, without following a link.
+     - It adds nothing when a line is `/.cat/sessions/`. It also adds nothing when a line is `.cat`, `/.cat`, `.cat/`,
+       `/.cat/`, `.cat/sessions`, `/.cat/sessions` or `.cat/sessions/` and no later line starts with `!`.
+     - Otherwise it adds the lines and tells the user, as today. Links, hard links and read-only files are handled as
+       today.
+     - Commands inside the sandbox and the request server, which checks its Git first, still ask Git.
+     - It reads `.gitignore` only if it is a regular file with one name, and at most 1 MiB of it. A larger file stays
+       unchanged, and the notice names it and gives the line to add. It compares the lines before it checks whether the
+       file is read-only, so a read-only file that already ignores the folder causes no notice.
+- **What users notice:** a project that ignores the folder only through a global ignore file, `.git/info/exclude`, a
+  parent folder's `.gitignore` or a wider pattern gets the line once although it is redundant.
+- **Files:**
+  - In `client/common/distribution/src/main/resources/com/holdmyspot/cat/distribution/bundle/`: `launcher.sh.template`,
+    `launcher-tmpdir-macos.sh.fragment`, `installer.sh.template`, `installer-tmpdir-macos.sh.fragment`. Also
+    `PluginLaunchers.java`.
+  - Hooks: `session-start.sh` and `subagent-start.sh` in `client/common/plugin/src/main/resources/hooks/`,
+    `post-tool-use.sh` in `client/codex/plugin/src/main/resources/hooks/`, `session-end.sh` in
+    `client/claude/plugin/src/main/resources/hooks/`.
+  - `<common>/SessionIgnore.java`, `<common>/SessionDirectory.java`, `<common>/AbstractHookScope.java`,
+    `<common>/HookScope.java`, `<common>/MainHookScope.java`, and the hooks and scopes of both harnesses that pass
+    `SessionIgnore.GIT_PROCESS`.
+  - `docs/security-model.md` (395-397).
+- **Tests first:**
+  - *Launchers* (`PluginLaunchersTest`, `jlink-launchers.bats`, `installer-launcher.bats`):
+    `launcherStartsNoProgramFromCallersPath`, and `installerStartsNoProgramFromCallersPath` with a planted `getconf`.
+    Guard: `programReceivesCallersPath`, with `PATH` set, empty and unset.
+  - *Hooks:* for each of the four, a planted `sh`, `cat` and `dirname` do not run.
+  - *`SessionIgnoreTest`:* one case for each listed line, a later `!` line, no `.git` entry, a `.git` file, a `.git`
+    entry in a folder above, a linked `.gitignore`, and `oversizedIgnoreFileIsNotRead`.
+  - *`ClaudeSessionStartHookTest`, `CodexSessionStartHookTest`, `CodexPostToolUseHookTest` and the subagent-start
+    hooks:* a planted `git` does not run after the session's folder is moved away.
+- **Gate:**
+  1. The common gate for WI-520 to WI-528, with `common/distribution`, both plugin modules and the Bats tests.
+  2. Live on Linux in each harness, with planted `sh`, `sed`, `cat`, `dirname` and `git` first on `PATH`: none runs at
+     session start, subagent start, after a Codex shell command, or at the start of the request server.
+  3. For each supported harness release, a request server command with a variable assignment in front of it stays
+     sandboxed.
+  4. Check by reading that `installer.ps1.template` and the Windows hooks start only the plugin's own programs, and
+     trace whether any hook starts a program other than Git.
+  5. macOS stays unrun while its CI platforms are disabled; the result says so.
+  6. A `security-*` review approves the finished change.
+- **Tier and dependencies:** `executor-high`. Part 1 needs nothing. Part 2 does not run beside WI-502, WI-538 or WI-539.
+  It takes over WI-538's size limit for `.gitignore`; the named pipe stays in WI-539.
+- **Status:** part 1 in progress; part 2 not started.
+
+### WI-571 — URGENT: no planted wrapper program runs in front of the request server
+
+- **Outcome:** a program that a session placed in a `PATH` folder under the name of a wrapper that the harness strips,
+  such as `env`, `timeout` or `nohup`, does not run outside the sandbox.
+- **Probe first:** in each harness, put such a program in a `PATH` folder that the session may write, and run it in
+  front of the request server. Record which words each harness strips.
+- **Change, if the probe confirms it:** `install` denies sessions writing those file names in each `PATH` folder that
+  they may write, as it does for the shell startup files. Settle in design how it covers a `PATH` that changes after the
+  install, and a renamed `PATH` folder.
+- **Tier and dependencies:** `executor-high`. The probe needs nothing.
 - **Status:** not started.
 
 ## 6. Dependency order
@@ -15045,7 +15226,7 @@ blocks only the part of a work item that it names.
 | WI-529 | WI-520 to WI-528. |
 | WI-530 | Its design points settled. Not beside WI-514. |
 | WI-531 | WI-512. |
-| WI-532 | Its design, which is in progress. Before the other new items. |
+| WI-532 | Nothing. Build its sandbox proof first. |
 | WI-533 | WI-502. |
 | WI-534 | WI-525. |
 | WI-535 | Nothing. Not beside WI-510. |
@@ -15060,7 +15241,9 @@ blocks only the part of a work item that it names.
 | WI-544 | Nothing |
 | WI-545 | Nothing |
 | WI-546 | Nothing |
-| WI-569 | Nothing |
+| WI-569 | The sandbox proof of WI-532 part 3. |
+| WI-570 | Part 1: nothing. Part 2: not beside WI-502, WI-538 or WI-539. |
+| WI-571 | Nothing. |
 
 Do WI-0 and WI-1 first when capacity is limited: they carry the highest risk of changing other work.
 
