@@ -1467,6 +1467,10 @@ check alone cannot pass a claim about agent behavior. Record an unavailable tran
 | R-I336 | (User ruling, 2027-01-01.) A check that lists bad cases and was bypassed twice is replaced by a list of safe cases or one point that the build checks. | D401 | WI-510 to WI-528 | Tests listed in the item; not written yet. |
 | R-I337 | Git run in a session's results runs no program that the session chose. | D401 | WI-527 | Tests listed in the item; not written yet. |
 | R-I339 | To answer a `sandbox-status` request, the request server starts no program; for a Codex session it uses the release that it determined when it started. The asking command tests the folders that the reading leaves uncertain, in its own process, only when its own sandbox proof (D407) was denied. No CAT check uses the results, and the server never receives them. | §8, D415 | WI-569 | Tests listed in the item; not written yet. |
+| R-I340 | While an entry script runs, no session whose writable folders do not contain the `entry` folder can change a file that the script checks or runs; links, interrupted runs and concurrent runs included. Proven per platform by WI-575's gate. | §8, D420 | WI-575, WI-576 | Not written. macOS unproven. |
+| R-I341 | On Windows, no Codex sandbox implementation can change, add to or rename a folder from which an entry script or the installed updater runs code, also when the session may write the home folder. | §8, D421 | WI-575, WI-576, WI-577 | Not written. `mxc` unproven. |
+| R-I342 | The installer starts no harness program that a sandboxed command could have written through a grant, a project or a temporary folder, and records no such `PATH` folder. | §8, D423 | WI-578 | Not written. |
+| R-I343 | On Linux and macOS, an entry script starts no download and no installer while a harness process works in the `entry` folder, a folder inside it or a folder above it, and is not refused for a session in another folder. | §8, D424 | WI-575, WI-576 | Not written. macOS unproven. |
 
 ## 4. Premise gates (WI-0)
 
@@ -10568,7 +10572,7 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Tests first:** the `release-packages.bats` tests for the three-platform lists, the refused macOS artifact and the counts, and the `bootstrap-common.bats` test of the macOS message, each failed before the code changed; `InstallTest.refusesPlatformThatReleaseDoesNotPublish` and the bats test of an install from a release that lists a macOS archive pass against the old code and pin that behavior.
 - **Tier and dependencies:** `executor-xhigh`; none. **Effort:** 2 to 3 hours.
 - **Exit:** the bats files `release-packages.bats` and `bootstrap-common.bats` pass; `client/mvnw -q -f client/pom.xml -pl common/installer -am verify` exits 0; ShellCheck of the changed scripts reports nothing; a hosted Build and a release rehearsal are not run.
-- **Status:** merged (`fc7115c969`). Restore macOS in January 2027: the Build's matrix, `RELEASE_PLATFORMS`, `ENABLED_PLATFORMS` of `release-packages.bats`, the tests that name macOS and the two temporary notes.
+- **Status:** merged (`fc7115c969`). Restore macOS in January 2027: the Build's matrix, `RELEASE_PLATFORMS`, `ENABLED_PLATFORMS` of `release-packages.bats`, the tests that name macOS and the two temporary notes. Before macOS is enabled again, WI-575 step 6 and WI-575's gate must pass on macOS. Until then the entry script refuses, because a release has no macOS package.
 
 ### WI-377 — Claude's xhigh agents run opus instead of fable at the same effort (D286)
 
@@ -13253,12 +13257,14 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 - **Step 1, probes:** done 2026-12-29 on Linux, with Claude Code 2.1.358 and codex-cli 0.180.0 and a scripted model. Write denials on the whole of `~/.claude` and `~/.codex` work for both harnesses: sandboxed commands cannot write or rename either folder, and both harnesses started, used a sign-in, resumed and changed their own settings. Token refresh was checked for Codex and for a Claude Code key helper. A static check of `client/` at `89fcfcb003` found no CAT command or hook that needs to write either folder from inside a sandbox. Not established: Claude Code's `/login` token refresh, a child session request and a CAT update from a session under the denial; the live check covers them.
 	- A deny `Edit` rule on all of `~/.claude/**` stops Claude Code saving its auto memory.
 	- A sandbox can leave an empty file for an entry whose file is missing, and Codex rejects an empty `auth.json`. A `denyWrite` entry on the folder prevented this in Claude Code for files inside it.
+- **Ships in this release, without waiting for WI-450 (D424).** `filesystemEntries` and `deniedFolders` can hold the denials, but today they name only the other harness's folders and are written after delivery. Add both harness homes' CAT folders, and write them in `PluginInstall.preparePermissions`, before the installer copies anything into a harness home. Then repeat D424's check in the installer just before it runs the first program from the installed version folder, and refuse if it finds a session. Protect the harness home that the install really uses, also when it lies inside a project, and not only the default one.
 - **Step 2, installer:** take the protected files from `SessionCommandLimits.harnessFiles`, through one shared list, and add the folder entries with WI-450's entry code. Claude Code gets `denyWrite` on `~/.claude` and `~/.codex`, and deny `Edit` rules only for `~/.claude/.credentials.json`, `~/.claude/settings.json`, `~/.claude/settings.local.json` and `~/.codex/**`, so no deny `Edit` rule on all of `~/.claude` and no `denyWrite` file entry inside either folder. `~/.claude.json` lies outside both folders and gets an entry only while it exists. Add no entry for a missing file; `status` asks for it once the file exists, and launches are refused while the requester can create it. Leave `hooks.json` out: the ruling names sign-in and settings files. *Result:* `status` reports each missing entry, a sandboxed write to each file, or anywhere in either folder, fails, and Claude Code still saves its auto memory.
 - **Step 3, refusal:** for a launch from a default home, check the launched harness's files and its configuration folder or Codex home; check both harnesses when the request allows further requests. A writable home folder alone is no reason to refuse. A Codex session without a permission profile is refused only when its commands can write one of these paths. A named home keeps `HarnessHomeAccess`. *Result:* the refusal names the file or folder, and nothing is created.
+- **Step 4, Codex without a permission profile (ships in this release).** When `sandbox_mode` is set, select CAT's profile of that mode with the folder denials. When no mode is set, Codex chooses by whether a folder is trusted, so ask at a terminal whether to select CAT's `workspace-write` profile. Without consent, or when CAT cannot edit the configuration, refuse and print the lines to add. `danger-full-access` needs no profile, because it has no sandbox. On Linux and macOS the installed updater applies D424's check before it downloads and again before it starts its copy, unless both harnesses already deny the folder.
 - **Not included:** helper scripts that these settings name; the key helper work owns them.
 - **Tests first:** those of R-I262. **Live check:** login, token refresh (including Claude Code's `/login` token), a settings change made by the harness itself, a child session request and a CAT update from a session still work under the denial. If one does not, stop and return to the user.
 - **Documents:** `docs/security-model.md` states three limits: sandboxed commands cannot write a project that lies inside `~/.claude` or `~/.codex`; a Claude Code session can write `~/.claude/CLAUDE.md` only after a permission approval, and cannot write `~/.codex/AGENTS.md` with its file tools. Decide from a probe, before step 2: the entry form for `~/.claude.json` and for a `.credentials.json` outside both folders, and whether Codex keeps file entries for `auth.json` and `config.toml` besides the folder entries.
-- **Tier and dependencies:** `executor-high`; WI-450. The brief states the same practices as WI-450's.
+- **Tier and dependencies:** `executor-high`; WI-575 step 1 for steps 2 and 4, and WI-450 for the rest. The brief states the same practices as WI-450's.
 - **Exit:** WI-450's commands and reviews, plus the live check.
 - **Status:** in progress. The probes of step 1 are done (2026-12-29, Linux). Steps 2 and 3 and the live check are not
   started; they need WI-450.
@@ -14943,6 +14949,126 @@ items below cite.
 - **Tier and dependencies:** `executor-high`. The probe needs nothing.
 - **Status:** not started.
 
+### WI-575 — URGENT: probe what sandboxed sessions can change while CAT installs or updates
+
+- **Decides:** whether D420's location, D421's access list, D423's denials and D424's check hold.
+- **Setup:** scratch harness homes and a harmless stand-in for the plugin. Record the harness release, the system and the outcome of each attempt. Each run includes a control write to the old temporary folder. If a Codex control write does not succeed, the run proves nothing.
+- **Steps:**
+  1. *Linux, both harnesses,* with the session started (a) in a project, (b) in the home folder, (c) in a project that holds the other harness's home: try to replace a file in the temporary folder and in `plugins/data/cat-cat/entry/`, and to rename `entry`, each folder above it and the harness home.
+  2. *Windows x64 and arm64,* Codex `elevated` and `unelevated`, and `mxc` where it runs, in the same three layouts:
+     - write, add, delete and rename in a folder with D421's access list, and change its list and owner;
+     - with the held file open, rename that folder and each folder above it by every method that the sandbox allows (`cmd`, PowerShell, a handle opened for delete, replacing it with a junction);
+     - repeat on a folder that Java created with an access-list attribute, after an inheritable grant is added to its parent;
+     - try to write the installed plugin's version folder.
+
+     Repeat with Claude Code's Windows sandbox where it can be turned on.
+  3. *Processes, Linux:* which names and working folders do `claude` and `codex` show, npm installs included? Can another process of the user read a Codex process's working folder? Does a background process that a sandboxed command started outlive its harness? Can `/proc/<pid>/mountinfo` show that a process is sandboxed with the harness home writable, whatever its name? Compare the fallback of D424 with the real folder for a direct start, an npm start, `--cd` and an app server. If `/proc/<pid>/mountinfo` identifies sandboxed commands that can write the `entry` folder, use that check for app servers instead of refusing.
+  4. *One denied program file:* with a write denial on a program in `~/.local/bin`, on its link and on its target, can a session replace it by renaming the file, the link or a folder above? Does the harness's own updater still work? Repeat after the harness has updated itself. Share the result with WI-571.
+  5. Which temporary folder do a `! ` command in Claude Code, and the `claude` and `codex` commands that the installer runs, really use? Claude Code falls back to another folder when the path is long.
+  6. *macOS:* steps 1, 3 and 4, with `/usr/sbin/lsof` for the working folders, and writes to `/var/tmp` and `/var/folders`.
+  7. *Sealed folder:* on Linux, can the script extract and run the installer inside a private mount (`bwrap` with an in-memory folder) while the installer still writes the harness home and starts the harness? Can a sandboxed session reach that folder, also through `/proc/<pid>/root`? Where is `bwrap` missing or blocked? On macOS, the same for a read-only disk image.
+- **Gate, repeated on the built scripts and required for WI-576 and WI-577:** while the real script or updater runs, a sandboxed session tries to replace the archive, the launcher and `java`. Every attempt fails or the install is refused, and the control write succeeds. Record one result per harness, sandbox implementation and platform. A platform without a run is "unproven", never "passed".
+- **Stop and return to design** if a default session can write the new location, a Windows sandbox gets past the access list or the held file, a denied program can be replaced through a folder above it, or neither Codex's working folder nor this fallback can be read.
+- **Waiting:** macOS waits for its CI platforms. `mxc` needs a supported Windows 11 machine, because it never runs on Windows Server (D192).
+- **Tier and dependencies:** `executor-high`; nothing. The coordinator starts the Windows run.
+- **Status:** not started.
+
+### WI-576 — URGENT: the entry scripts work in a folder that sandboxed sessions cannot change
+
+- **Outcome:** D420, D424 and the entry script part of D421. Parts 1 to 3 ship together, in this release.
+- **Part 1, `installer.sh`:**
+  - Replace the block that starts at `CAT_TEMP_ROOT` with the checked folders, a new run folder and its process ID record. Export `TMPDIR` as the run's `tmp` folder for the installer only.
+  - Delete old run folders without following links.
+  - Add D424's two checks: `/proc` on Linux, `/usr/sbin/lsof` on macOS. Refuse when the process list itself cannot be read.
+  - For `claude:windows-*`, start `powershell.exe` from the system folder that `cygpath -S` names, with `-NoProfile -NonInteractive -ExecutionPolicy Bypass`, to run `irm <download URL>/claude-installer.ps1 | iex`. Set `CLAUDE_CONFIG_DIR` to the Windows form of the harness home and return the exit status.
+- **Part 2, `installer.ps1`:**
+  - Create the run folder with its access list in one call, in Windows PowerShell 5.1 and PowerShell 7. Then open the held file, then check for junctions and read back owner, list and contents, then download. Do not use `Add-Type`.
+  - Set `TEMP` and `TMP` to the run's `tmp` folder for the installer, and restore them afterwards.
+  - Close the held file before the delete, and delete without following junctions. Remove the requirement that `TEMP` is set.
+- **Part 3, harness programs' temporary folder:** `ProcessHarnessCli` sets `TMPDIR` (Linux, macOS) or `TEMP` and `TMP` (Windows) when it starts a process, for installs and updates. `programEnvironment` and `ExecutableDiscovery` stay free of it.
+- **Part 4, sealed folder (after WI-575 step 7; not needed for this release):** where the probe shows that it works, extract and run inside it, run the data migrations and the start-up cache training from it instead of from the installed copy, and compare the installed copy with it once the write denials are in place. D424's check stays where a sealed folder cannot be made. If the probe fails, return to design.
+- **Files:** `installer.sh` and `installer.ps1` in `client/common/lifecycle/src/main/release/`; `ProcessHarnessCli.java` and its tests; `bootstrap-helpers.bash`, `bootstrap-common.bats`, `bootstrap-claude.bats`, `bootstrap-codex.bats`, `bootstrap-windows.bats`; the two documents.
+- **Tests first** (each fails today unless marked as a guard):
+  - *Both scripts:*
+    - The launcher runs below `entry`, and nothing is created in the system's temporary folder. Change `expect_install_ran_for` and `expect_windows_install_ran_for` to this.
+    - The install succeeds when the temporary folder variable is unset or names a missing folder.
+    - A link or junction in place of `plugins`, `data`, `cat-cat` or `entry` is refused by name, without a download, and its target stays unchanged.
+    - The installer's temporary folder lies in the run's folder.
+  - *`installer.sh`:*
+    - A missing or relative harness home is refused before the download.
+    - A harness home that is itself a link, and one inside a project, install through their real paths.
+    - A leftover with a planted launcher is never run. One older than 24 hours is deleted. A newer one, and an old one whose process still runs, stay. A record that is not a number is ignored. A link inside an old one is not followed.
+    - A stand-in process named `claude`, and one named `codex`, working in the `entry` folder, a folder inside it or any folder above it, is refused before the download. One that appears during the download is refused before the installer starts.
+    - A Codex stand-in whose working folder cannot be read is judged by its `-C` argument or its parent process's folder, as D424 says; with neither, or as an app server, it is refused.
+    - Guard: one in a project elsewhere does not stop the install.
+    - Git Bash: the stand-in `powershell.exe` gets the release's address and the home, its status is returned, and `curl` does not run.
+  - *`installer.ps1`:*
+    - While the stand-in installer runs, the access list inherits nothing and names exactly the three identities, also when the harness home grants Everyone full access.
+    - Renaming the run's folder, `entry` or the harness home fails while it runs.
+    - An ordinary folder swapped in before the held file is opened stops the run before the download. The test runs a copy of the script with a pause inserted; the shipped script has no switch for it.
+    - Folders owned by Administrators are accepted.
+    - The caller's `TEMP` and `TMP` are back afterwards.
+    - A leftover that no process holds is deleted without following a junction. Guard: one that another run holds stays.
+  - *Java:* the started program's variables name the private folder, for an install and for an update. The written policy names no run folder and no temporary folder.
+  - *Guards, both scripts:* two runs at once use different folders. A stopped run, a failed digest and a failing installer leave no folder of their own.
+- **Windows run** (the coordinator starts it after the local gate passes): one hosted run on Windows x64 and arm64 with `bootstrap-windows.bats` in Windows PowerShell 5.1 and PowerShell 7, and WI-575's gate for `elevated` and `unelevated`. Share the run with WI-577 and WI-578.
+- **Gate:** the common gate for WI-520 to WI-528, with `common/distribution`, `common/lifecycle` and `common/installer`; the Bats tests; WI-575's gate on Linux and Windows; a `security-*` review of the finished change.
+- **Tier and dependencies:** `executor-high`. Part 1 needs WI-575 steps 1 and 3 and the merge of the newer `installer.sh`. Part 2 needs step 2. Part 3 needs nothing. Part 4 needs step 7.
+- **Status:** not started.
+
+### WI-577 — URGENT: on Windows, no sandboxed session can change what the installed updater runs
+
+- **Problem:** `StateFiles.createDirectories` and `createTemporaryDirectory` create folders with the inherited access list where the file system has no POSIX modes. The updater's download, extraction, installer copies, start-up cache and rollback folders use them. A session with a grant that reaches the harness home may change files that a signed update then runs outside the sandbox.
+- **Outcome:** D421 for the installed updater. Ships in this release.
+- **Change:**
+  - Add to `SecretFile` a folder attribute that names the user, SYSTEM and Administrators, and create these folders with it. Leave `ownerOnlyFolder` unchanged for secrets. If WI-575 step 2 shows that a later grant on the parent still reaches them, remove inheritance with `%SystemRoot%\System32\icacls.exe <folder> /inheritance:r` before anything is written there.
+  - Hold a file open in each folder while it is used, opened with Java's no-share options, then read back owner, access list and contents, and refuse junctions. `requireNoLinks` may not detect junctions today. An existing `lock` serves only if it is opened that way and WI-575 step 2 shows that it blocks renames. For an installer copy, the installer that placed it holds the file until the copy exits.
+  - Replace a state folder from an earlier release that has an inherited list before using it. Keep only `lock`, `update.log`, `pending-permissions` and `pending-training`, which hold no code, and parse them again. Delete `download`, `extract`, `installers` and `startup-cache`, and download the release again. Delete `rollback` too when no update was interrupted. After an interrupted update, restore a version from `rollback` only if it matches that version's signed manifest; otherwise refuse and name the entry command.
+- **Files:** `StateFiles.java`, `InstallerCopies.java`, `UpdateEngine.java`, `StartupCacheTrainer.java`, `UpdateSnapshot`, `SecretFile.java`, `ReleaseCache.java`, `OperationLock.java`, `TreeCopy.java`, `Install.java`, `PluginInstall.java` and their tests.
+- **Tests first** (Windows; each fails today unless marked as a guard):
+  - An inheritable grant for Everyone, set on the parent before or after the folder is created, does not reach any of these folders.
+  - A junction in the state path is refused before the download.
+  - An ordinary folder swapped in before the lock stops the update.
+  - Renaming a folder above the extraction fails while an update runs.
+  - An update over a state folder of an earlier release succeeds and leaves the protected list.
+  - Guard: folders on Linux and macOS keep their modes.
+- **The installed plugin folder** is not covered by this list, because sandboxed commands read it. Write denials protect it. If WI-575 step 2 shows that a Windows session can still write it, return to design.
+- **Windows run and gate:** as WI-576, with WI-575's gate repeated on a real update.
+- **Tier and dependencies:** `executor-high`. Needs WI-575 step 2. Shares the access-list rules with WI-576 part 2, so one owner does both or the second starts from the first's commit.
+- **Status:** not started.
+
+### WI-578 — URGENT: the installer runs no harness program that a sandboxed session could have planted
+
+- **Problem:** a first install runs the first `claude` or `codex` on `PATH` with `--version` before any check (`HarnessProgram.discover`, `requireIdentity`). An activated virtual environment's `bin` or `node_modules/.bin` can stand there, and any session in that project can write it. Only `replacementNotice` checks a folder, after the program ran.
+- **Outcome:** D423. Parts 1 and 2 ship in this release.
+- **Part 1, check before running:**
+  - Move the folder check in front of every run of a candidate, a replacement and a recorded program, in `Install` and in `Invocation.checkProgram`. Reuse `sandboxWrites`, `WritablePathEntries` and `HarnessExecutable` (`resolutionPaths`, `packageFolder`, `program`). Ask `sandboxWrites` without an installed program, because learning its release would run it.
+  - Add the started-from folder, its project and the recorded projects as writable folders. Codex lists projects under `[projects]` in its configuration. Check the form of Claude Code's list first, and read only the folder names from it.
+  - When the started-from folder is the home folder or a folder above it, that folder and its project do not count. Every other writable folder still counts: the settings' grants, the temporary folders and the recorded projects, except a recorded project that is itself the home folder or above it. In this case `sandboxWrites` gets no working folder. Let `CodexIntegration.sandboxWrites` accept none, as Claude Code's does, and leave out the grants that come from the working folder.
+  - Filter `PATH` once, before the installer starts its first process. Give only the filtered value to every process that it starts: the harness program including its first `--version`, migration scripts, start-up cache training, the installer copy and the second installer. Record the same value.
+  - A file that either harness reads for its sandbox settings and that CAT cannot read or parse makes every folder that the user can write count as writable. The refusal names that file and what to repair.
+  - Count as project folders every `node_modules/.bin` folder outside a global npm prefix, and every `bin` or `Scripts` folder whose parent holds `pyvenv.cfg`, and call `sandboxWrites` once more for each recorded project.
+  - Files: `StartupCacheTrainer.java`, `ProcessMigrationRunner.java` and `InstallerProcess.java` join the files below.
+- **Part 2, keep it safe afterwards:** deny both harnesses' sandboxes writing the recorded program's path, links, target and native program, through the entry code that protects the shell startup files. Update the entries when the recorded program changes; renew them at each install and update; `status` reports a missing one and `uninstall` removes them. When the recorded program is a link into a folder that holds only the harness's own versions, deny that whole folder as well. Build with WI-571, which denies file names in the same folders.
+- **Part 3, a program replaced before the first install (probe, then design; not needed for this release):** find which vendor signatures can be checked before the program runs: Claude Code's signed manifest of digests, the platforms' code signatures, and Codex's signatures for each platform. Record what each needs (network, tools, pinned keys) and which install methods it covers. A program that passes could then also be allowed in a folder that counts as writable.
+- **Tests first** (Java, with a stand-in program that records each start; each fails today unless marked as a guard):
+  - A planted program in an absolute project folder on `PATH` never starts: in a first install, in a replacement and as the recorded program of an update.
+  - The next safe program on `PATH` is used and the skipped one is named. Without a safe one, the install refuses, names each, and changes nothing.
+  - The same holds for a temporary folder, a folder that a setting grants or may grant, a recorded project other than the current one, a safe link to a writable target, and an npm package whose native program is writable.
+  - Started from the home folder, a planted program in a recorded project or a temporary folder never starts. Guard: started from the home folder with Codex's `workspace-write` mode, and with the home folder recorded as a project, `~/.local/bin` still installs.
+  - A planted `git` and a planted `node` in a project folder on `PATH` never start during a first install, an update, a migration or the cache training.
+  - With a malformed settings file, a program in a folder that the user can write never starts, and the message names the settings file.
+  - An unrecorded `node_modules/.bin` folder, and a `bin` folder beside `pyvenv.cfg`, each hold a planted program that never starts. A folder that another project's settings grant is refused by the same test as a granted folder.
+  - The recorded `PATH` holds no writable folder. An earlier policy that holds one is corrected.
+  - After an install, each harness's settings deny writing the recorded program, its links and its target. They deny no whole folder except one that holds only the harness's own versions. Check denials against the program file's own path, not only its folder.
+  - Guards: programs in `~/.local/bin`, in an nvm folder that is a Git checkout and in a system folder still install, also when the installer is started from the home folder. A denied recorded program passes the check.
+- **Real-sandbox gate:** on Linux, in each harness, a default session plants a program in an absolute project folder on `PATH`. The built entry script then installs without starting it. After the install, a session started in the home folder cannot replace the recorded program. Repeat on Windows in WI-576's run. macOS is unproven until its probe runs.
+- **Gate:** the common gate for WI-520 to WI-528, with `common/cli`, `common/installer`, `codex/installer` and `claude/installer`; a `security-*` review of the finished change.
+- **Tier and dependencies:** `executor-high`. Part 1 needs nothing. Part 2 needs WI-575 step 4; coordinate with WI-571. Part 3 needs nothing and blocks nothing.
+- **Status:** not started.
+
+**Every brief also states:** start each behavior change with a failing test and describe the outcome in the commit message; no push, hosted run or dispatch; no planning identifiers in code, comments, tests or commits; work only in an own `git clone` and the brief's temporary folder; do not wait for a usage window; hand back a commit and the test-runtime report that `build.md` requires.
+
 ## 6. Dependency order
 
 A work item starts once every work item it needs is integrated. A premise gate listed in [§4](#4-premise-gates-wi-0)
@@ -15180,7 +15306,7 @@ blocks only the part of a work item that it names.
 | WI-210 | Nothing |
 | WI-15 | WI-14. Its trial-based scenarios (E1 prompt certification, E2, E3, E5, E7 delivery, E8) also need WI-16, WI-17, WI-18, WI-20, WI-32, WI-33, WI-34, WI-35, WI-36, WI-37, WI-38, WI-39, WI-40, WI-41, WI-42, WI-43, WI-44, WI-45, WI-46, WI-49, WI-50, WI-51, WI-52, WI-53, WI-55, WI-56, WI-57, WI-60 to WI-69, WI-90, WI-91, WI-92, WI-93, WI-95, WI-96, WI-97, WI-98, WI-99, WI-100, WI-101, WI-102, WI-103, WI-104, WI-105, WI-107, WI-108, WI-109, WI-110, WI-114, WI-115 and WI-116. |
 | WI-450 | Steps 1 to 3: nothing. Steps 4 to 11: the merged key helper work and WI-446's merged parts in the same classes. |
-| WI-451 | WI-450. |
+| WI-451 | Steps 2 and 4: WI-575 step 1. The rest: WI-450. |
 | WI-459 | Nothing |
 | WI-464 | Nothing. Do not run it beside WI-459, which changes the same classes. |
 | WI-465 | The merged key helper work, which holds the classes that it changes. |
@@ -15245,6 +15371,10 @@ blocks only the part of a work item that it names.
 | WI-569 | The sandbox proof of WI-532 part 3. |
 | WI-570 | Part 1: nothing. Part 2: not beside WI-502, WI-538 or WI-539. |
 | WI-571 | Nothing. |
+| WI-575 | Nothing. macOS waits for its platforms; `mxc` needs a Windows 11 machine. |
+| WI-576 | Part 1: WI-575 steps 1 and 3, and the merge of the newer `installer.sh`. Part 2: WI-575 step 2. Part 3: nothing. Part 4: WI-575 step 7. Parts 1 to 3 ship together. |
+| WI-577 | WI-575 step 2. One owner with WI-576 part 2, or after it. |
+| WI-578 | Part 1: nothing. Part 2: WI-575 step 4, with WI-571. Part 3: nothing. |
 
 Do WI-0 and WI-1 first when capacity is limited: they carry the highest risk of changing other work.
 
