@@ -14928,7 +14928,8 @@ items below cite.
   6. A `security-*` review approves the finished change.
 - **Tier and dependencies:** `executor-high`. Part 1 needs nothing. Part 2 does not run beside WI-502, WI-538 or WI-539.
   It takes over WI-538's size limit for `.gitignore`; the named pipe stays in WI-539.
-- **Status:** part 1 in progress; part 2 not started.
+- **Status:** part 1 merged and pushed to `v1.0` (`9e474ffa87` to `b9abdb813b`) after gate 1 passed; Linux live checks and
+  the security approval of the merged change are not recorded here. Part 2 not started.
 
 ### WI-571 — URGENT: no planted wrapper program runs in front of the request server
 
