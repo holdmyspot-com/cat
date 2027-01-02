@@ -416,7 +416,7 @@ java_arguments()
 
 @test "a launcher run through a symbolic link runs its program on the runtime of the plugin that holds the launcher" {
 	create_bundled_plugin
-	ln -s "${PLUGIN}/bin/plugin-info" "${TEST_ROOT}/linked launcher"
+	create_symbolic_link "${PLUGIN}/bin/plugin-info" "${TEST_ROOT}/linked launcher"
 
 	run "${TEST_ROOT}/linked launcher"
 
@@ -425,7 +425,7 @@ java_arguments()
 
 	# A link whose target is relative to the link's folder, run by its path and by its bare name in that folder
 	mkdir "${TEST_ROOT}/links"
-	ln -s "../bundled plugin/bin/plugin-info" "${TEST_ROOT}/links/relative launcher"
+	create_symbolic_link "../bundled plugin/bin/plugin-info" "${TEST_ROOT}/links/relative launcher"
 
 	run "${TEST_ROOT}/links/relative launcher"
 
@@ -453,7 +453,7 @@ java_arguments()
 @test "a launcher that cannot read the symbolic link it was run through exits with status 3 and runs no java" {
 	create_bundled_plugin
 	enter_folder_with_planted_runtime "${PLUGIN}/bin/plugin-info"
-	ln -s "${PLUGIN}/bin/plugin-info" "${SESSION_FOLDER}/linked"
+	create_symbolic_link "${PLUGIN}/bin/plugin-info" "${SESSION_FOLDER}/linked"
 
 	run --separate-stderr /bin/sh linked
 
@@ -475,7 +475,7 @@ java_arguments()
 exec /usr/bin/env
 SCRIPT
 		# The launcher reads a symbolic link with a program of its own
-		ln -sf "${PLUGIN}/bin/plugin-info" "${TEST_ROOT}/linked launcher"
+		create_symbolic_link "${PLUGIN}/bin/plugin-info" "${TEST_ROOT}/linked launcher"
 
 		assert_caller_path_only_passed_on "${planted}" 0 "${TEST_ROOT}/linked launcher"
 	done

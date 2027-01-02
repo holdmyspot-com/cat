@@ -129,7 +129,7 @@ single_command()
 create_fake_uname()
 {
 	cat > "${FAKE_BIN}/uname" <<SCRIPT
-#!/usr/bin/env sh
+#!/bin/sh
 case "\$1" in
 	-s) printf '%s\\n' '$1' ;;
 	-m) printf '%s\\n' '${2:-x86_64}' ;;
@@ -268,7 +268,7 @@ create_fake_release()
 		mkdir -p "${staging}/${plugin_directory}/bin/runtime"
 		printf 'release runtime\n' > "${staging}/${plugin_directory}/bin/runtime/marker"
 		cat > "${staging}/${plugin_directory}/bin/installer" <<'SCRIPT'
-#!/usr/bin/env sh
+#!/bin/sh
 printf '%s\n' "$@" > "${INSTALL_ARGUMENTS}"
 bin="$(cd "$(dirname -- "$0")" && pwd)"
 printf '%s\n%s\n' "$0" "$(cat "${bin}/runtime/marker")" > "${INSTALL_LOCATION}"
@@ -281,7 +281,7 @@ SCRIPT
 	done
 	publish_entry_scripts
 	cat > "${FAKE_BIN}/curl" <<'SCRIPT'
-#!/usr/bin/env sh
+#!/bin/sh
 output=''
 url=''
 while [ "$#" -gt 0 ]; do

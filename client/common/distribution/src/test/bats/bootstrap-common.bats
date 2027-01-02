@@ -83,7 +83,7 @@ ${RELEASE_DOWNLOAD_URL}/$(plugin_name "${harness}").tar.gz" ]
 @test "entry script on Windows runs no cygpath from a folder of the caller's PATH to convert the harness home" {
 	create_fake_uname MINGW64_NT-10.0-26100 aarch64
 	cat > "${FAKE_BIN}/cygpath" <<'SCRIPT'
-#!/usr/bin/env sh
+#!/bin/sh
 printf 'C:\\converted%s\n' "$2"
 SCRIPT
 	chmod +x "${FAKE_BIN}/cygpath"
@@ -264,7 +264,7 @@ SCRIPT
 @test "entry script on Windows ARM64 installs the windows-arm64 plugin and gives its installer the Windows form of the harness home" {
 	create_fake_uname MINGW64_NT-10.0-26100 aarch64
 	cat > "${FAKE_BIN}/cygpath" <<'SCRIPT'
-#!/usr/bin/env sh
+#!/bin/sh
 printf 'C:\\converted%s\n' "$2"
 SCRIPT
 	chmod +x "${FAKE_BIN}/cygpath"

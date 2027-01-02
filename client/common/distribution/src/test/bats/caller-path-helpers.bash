@@ -22,7 +22,8 @@ plant_programs()
 }
 
 # Runs a command with the caller's PATH set, empty and unset, and asserts for each that it ran no planted program and
-# that the program that it started received that PATH.
+# that the program that it started received that PATH. A stub that the command runs starts with #!/bin/sh, because when
+# PATH is unset, Git Bash's env searches the current folder for sh, where the planted sh lies.
 #
 # Arguments:
 #   $1 - The folder of the planted programs, from plant_programs. It is the only folder of the PATH that is set, and the

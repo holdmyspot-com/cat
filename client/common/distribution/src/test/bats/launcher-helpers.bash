@@ -230,6 +230,21 @@ SCRIPT
 	chmod +x "$1/getconf"
 }
 
+# Creates a symbolic link, replacing a link that exists at the same path. Git Bash's ln copies the target unless the
+# MSYS variable asks it for a symbolic link of Windows, and nativestrict makes it fail when it cannot create one. Other
+# systems ignore the variable.
+#
+# Arguments:
+#   $1 - The link's target, absolute or relative to the link's folder.
+#   $2 - The link to create.
+#
+# Exit status:
+#   Returns a nonzero status when the link cannot be created.
+create_symbolic_link()
+{
+	MSYS=winsymlinks:nativestrict ln -sf "$1" "$2"
+}
+
 # Asserts that the last run's launcher started java with the given temporary folder, or with Java's default.
 #
 # Arguments:

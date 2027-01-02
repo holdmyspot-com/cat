@@ -99,7 +99,7 @@ printf "[%s]\n" "$@"'
 @test "the plugin's installer launcher started through a symbolic link runs the runtime of its real plugin" {
 	create_plugin_installer 'printf "[%s]\n" "$@"'
 	mkdir "${TEST_ROOT}/links"
-	ln -s "${PLUGIN}/bin/installer" "${TEST_ROOT}/links/installer"
+	create_symbolic_link "${PLUGIN}/bin/installer" "${TEST_ROOT}/links/installer"
 
 	run env -u TMPDIR "${TEST_ROOT}/links/installer" status
 
@@ -139,7 +139,7 @@ printf "[%s]\n" "$@"'
 
 	for platform in linux macos; do
 		create_plugin_installer 'exec /usr/bin/env' "${platform}"
-		ln -sf "${PLUGIN}/bin/installer" "${TEST_ROOT}/links/installer"
+		create_symbolic_link "${PLUGIN}/bin/installer" "${TEST_ROOT}/links/installer"
 
 		assert_caller_path_only_passed_on "${planted}" 0 "${TEST_ROOT}/links/installer" status
 	done
