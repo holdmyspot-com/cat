@@ -19,8 +19,11 @@ case $0 in
 	*) cat_launcher_self=./$0 ;;
 esac
 cat_launcher_plugin_dir=$(CDPATH='' cd -- "${cat_launcher_self%/*}/.." && pwd)
-case $cat_launcher_caller_path in
-	+*) PATH=${cat_launcher_caller_path#+} ;;
-	*) unset PATH ;;
-esac
-printf '%s\n' "${cat_launcher_event}" | "${cat_launcher_plugin_dir}/bin/post-tool-use"
+# The caller's PATH is restored for the program alone, because a shell may have no built-in printf
+printf '%s\n' "${cat_launcher_event}" | (
+	case $cat_launcher_caller_path in
+		+*) PATH=${cat_launcher_caller_path#+} ;;
+		*) unset PATH ;;
+	esac
+	exec "${cat_launcher_plugin_dir}/bin/post-tool-use"
+)

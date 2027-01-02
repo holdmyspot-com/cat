@@ -8,8 +8,8 @@
 set -eu
 unset JAVA_TOOL_OPTIONS JDK_JAVA_OPTIONS _JAVA_OPTIONS CLASSPATH JLINK_VM_OPTIONS
 # The bin folder is found from this file's real location, so a symbolic link to the launcher elsewhere still runs
-# the runtime and modules that belong to it. The links are read with a fixed search path, so the caller's PATH
-# cannot choose that program; the installer still receives the caller's PATH and working directory, because it
+# the runtime and modules that belong to it. The launcher's own programs come from a fixed search path, so the
+# caller's PATH cannot choose them; the installer still receives the caller's PATH and working directory, because it
 # finds the harness program on that PATH.
 cat_launcher_caller_path=${PATH+"+$PATH"}
 PATH=/usr/bin:/bin
@@ -25,10 +25,6 @@ while [ -L "$cat_launcher_self" ]; do
 		*) cat_launcher_self=${cat_launcher_self%/*}/$cat_launcher_target ;;
 	esac
 done
-case $cat_launcher_caller_path in
-	+*) PATH=${cat_launcher_caller_path#+} ;;
-	*) unset PATH ;;
-esac
 cat_launcher_bin=$(CDPATH='' cd -P -- "${cat_launcher_self%/*}" && pwd -P)
 cat_launcher_runtime=$cat_launcher_bin/@RUNTIME@
 cat_launcher_java=$cat_launcher_runtime/bin/java
@@ -50,6 +46,11 @@ case ${LC_ALL:-${LC_CTYPE:-${LANG:-}}} in
 esac
 cat_launcher_tmpdir=
 @TMPDIR@
+# The caller's PATH is restored only here, because a shell may have no built-in printf for the message above
+case $cat_launcher_caller_path in
+	+*) PATH=${cat_launcher_caller_path#+} ;;
+	*) unset PATH ;;
+esac
 # -XX:+PerfDisableSharedMem: without it the JVM writes its performance counters to the memory-mapped file
 # /tmp/hsperfdata_<user>/<pid>. Sandboxed sessions have their own PID namespaces, so JVMs of different sessions
 # can share a PID and overwrite each other's file, and /tmp is read-only in a sandbox; HotSpot always uses /tmp

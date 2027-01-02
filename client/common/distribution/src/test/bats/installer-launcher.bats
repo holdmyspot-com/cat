@@ -145,6 +145,21 @@ printf "[%s]\n" "$@"'
 	done
 }
 
+# Some shells build no printf in, so that printf is a program that PATH finds. Bash with its printf disabled stands for
+# such a shell.
+@test "the plugin's installer launcher takes no printf from the caller's PATH in a shell without a builtin one" {
+	create_plugin_installer 'printf ran'
+	rm "${PLUGIN}/bin/runtime/bin/java"
+	local planted="${TEST_ROOT}/planted"
+	plant_programs "${planted}" printf
+
+	run --separate-stderr env PATH="${planted}" "${BASH}" -c 'enable -n printf; . "$0"' "${PLUGIN}/bin/installer"
+
+	[ ! -e "${planted}/ran" ]
+	[ "${status}" -eq 3 ]
+	[ "${stderr}" = "CAT installer runtime is missing: ${PLUGIN}/bin/runtime/bin/java is not an executable file; reinstall CAT." ]
+}
+
 # Requirement: R-I65
 @test "the plugin's installer launcher passes every variable that the caller had to the installer as the caller had it" {
 	# The names that the launcher template used for its own working values before it kept them out of the environment

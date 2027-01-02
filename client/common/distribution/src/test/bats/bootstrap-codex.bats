@@ -373,3 +373,39 @@ replace_codex_program()
 
 	assert_caller_path_only_passed_on "${planted}" 0 "${plugin}/hooks/post-tool-use.sh"
 }
+
+@test "the Codex PostToolUse hook launcher run by its bare name in its folder starts its plugin's program" {
+	case "$(current_platform)" in
+		windows-*) skip "the Windows Codex plugin has only batch hook launchers" ;;
+	esac
+	plugin="${TEST_ROOT}/cat plugin hooks"
+	install_plugin_hooks codex "${plugin}"
+	replace_codex_program "${plugin}" post-tool-use started
+	cd "${plugin}/hooks"
+
+	run /bin/sh post-tool-use.sh <<< "${PART_EVENT}"
+
+	[ "${status}" -eq 0 ]
+	[ "${output}" = "started"$'\n'"${PART_EVENT}" ]
+}
+
+# Some shells build no printf in, so that printf is a program that PATH finds. Bash with its printf disabled stands for
+# such a shell.
+@test "the Codex PostToolUse hook launcher takes no printf from the caller's PATH in a shell without a builtin one" {
+	case "$(current_platform)" in
+		windows-*) skip "the Windows Codex plugin has only batch hook launchers" ;;
+	esac
+	plugin="${TEST_ROOT}/cat plugin hooks"
+	install_plugin_hooks codex "${plugin}"
+	printf '#!/bin/sh\necho started\nexec /bin/cat\n' > "${plugin}/bin/post-tool-use"
+	chmod +x "${plugin}/bin/post-tool-use"
+	local planted="${TEST_ROOT}/planted"
+	plant_programs "${planted}" printf
+
+	run env PATH="${planted}" "${BASH}" -c 'enable -n printf; . "$0"' "${plugin}/hooks/post-tool-use.sh" \
+		<<< "${PART_EVENT}"
+
+	[ ! -e "${planted}/ran" ]
+	[ "${status}" -eq 0 ]
+	[ "${output}" = "started"$'\n'"${PART_EVENT}" ]
+}

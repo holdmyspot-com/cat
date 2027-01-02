@@ -148,7 +148,12 @@ cat_sha256()
 	if command -v sha256sum >/dev/null 2>&1; then
 		sha256sum < "$1" | awk '{ print $1 }'
 	elif command -v shasum >/dev/null 2>&1; then
-		shasum -a 256 < "$1" | awk '{ print $1 }'
+		# shasum is a Perl script, so these variables would make it load code from the folders that they name, which a
+		# sandboxed session may be able to write
+		(
+			unset PERL5LIB PERL5OPT PERLLIB
+			exec shasum -a 256 < "$1"
+		) | awk '{ print $1 }'
 	else
 		echo "CAT needs sha256sum or shasum to verify its downloads." >&2
 		return 1
@@ -192,7 +197,9 @@ cat_download_verified()
 		exit 1
 	}
 	cat_file="${CAT_WORK_DIRECTORY}/${cat_asset}"
-	curl -fsSL "${CAT_DOWNLOAD_URL}/${cat_asset}" -o "${cat_file}"
+	# As curl's first argument, -q keeps it from reading a curlrc file, whose options could change what it downloads and
+	# where it writes
+	curl -q -fsSL "${CAT_DOWNLOAD_URL}/${cat_asset}" -o "${cat_file}"
 	cat_actual="$(cat_sha256 "${cat_file}")"
 	if [ "${cat_actual}" != "${cat_expected}" ]; then
 		rm -f -- "${cat_file}"
@@ -268,7 +275,8 @@ cat_restore_caller_path()
 #
 # Exit status:
 #   Returns the exit status of the installer; exits nonzero when the download, its verification or the extraction
-#   fails, or the plugin has no installer launcher at the expected place.
+#   fails, the plugin has no installer launcher at the expected place, or on Windows cygpath cannot convert the
+#   harness's home directory.
 cat_run_install()
 {
 	cat_plugin_name="cat-$2-$1-${CAT_RELEASE_TAG}"
@@ -282,10 +290,12 @@ cat_run_install()
 		echo "CAT's $2 plugin ${CAT_RELEASE_TAG} has no installer for $1 at ${cat_launcher}." >&2
 		exit 1
 	fi
+	# Converted before the caller's PATH is restored, so that cygpath comes from this script's own folders
+	cat_native_home="$(cat_native_path "$1" "$3")"
 	# A subshell, so that this script keeps its own PATH for the commands that it runs after the installer
 	(
 		cat_restore_caller_path
-		exec "${cat_launcher}" --home "$(cat_native_path "$1" "$3")" install --harness "$2"
+		exec "${cat_launcher}" --home "${cat_native_home}" install --harness "$2"
 	)
 }
 

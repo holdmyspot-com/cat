@@ -13,6 +13,46 @@
 load bootstrap-helpers
 load caller-path-helpers
 
+# Replaces the installer in the Claude plugin archive of the release from create_fake_release, and publishes the entry
+# scripts again with the new archive's digest. The release then lists no other archive.
+#
+# Arguments:
+#   $1 - The body of the installer's shell script.
+#
+# Side effects:
+#   Rewrites the archive and the entry scripts in FAKE_RELEASE_DIRECTORY.
+replace_claude_installer()
+{
+	local plugin="${TEST_ROOT}/release staging/$(plugin_name claude)"
+	local archive="${FAKE_RELEASE_DIRECTORY}/$(plugin_name claude).tar.gz"
+	printf '#!/bin/sh\n%s\n' "$1" > "${plugin}/bin/installer"
+	pack_archive "${plugin}" "${archive}"
+	sha256_line "${archive}" > "${TEST_ROOT}/SHA256SUMS.txt"
+	publish_entry_scripts
+}
+
+# Makes the published claude-installer.sh search, after FAKE_BIN, only a folder that holds the utilities that it uses
+# and has no sha256sum, as on a system that has only shasum.
+#
+# Side effects:
+#   Creates the folder, exports its path as SYSTEM_TOOLS and rewrites the script's search path.
+#
+# Exit status:
+#   Returns a nonzero status when the script has no line that sets the folders that it searches.
+hide_sha256sum()
+{
+	local script="${FAKE_RELEASE_DIRECTORY}/claude-installer.sh" tool
+	export SYSTEM_TOOLS="${TEST_ROOT}/system tools"
+	mkdir -p "${SYSTEM_TOOLS}"
+	for tool in sh uname awk mktemp mkdir tar ls rm cp cat; do
+		printf '#!/bin/sh\nPATH=/usr/bin:/bin\nexec %s "$@"\n' "${tool}" > "${SYSTEM_TOOLS}/${tool}"
+		chmod +x "${SYSTEM_TOOLS}/${tool}"
+	done
+	sed 's|^PATH="${FAKE_BIN}:/usr/bin:/bin"$|PATH="${FAKE_BIN}:${SYSTEM_TOOLS}"|' "${script}" > "${script}.tests"
+	mv "${script}.tests" "${script}"
+	grep -Fxq 'PATH="${FAKE_BIN}:${SYSTEM_TOOLS}"' "${script}"
+}
+
 # Requirement: R-I72
 @test "entry script downloads only its harness's plugin archive from the release's download URL" {
 	simulate_posix_platform
@@ -33,15 +73,79 @@ ${RELEASE_DOWNLOAD_URL}/$(plugin_name "${harness}").tar.gz" ]
 @test "entry script runs no program from a folder of the caller's PATH and gives the installer the caller's PATH" {
 	create_fake_release
 	local planted="${TEST_ROOT}/planted"
-	local plugin="${TEST_ROOT}/release staging/$(plugin_name claude)"
 	plant_programs "${planted}" sh env uname mktemp mkdir curl awk sha256sum shasum tar gzip ls rm basename sed cygpath
 	# The installer writes the environment that it received
-	printf '#!/bin/sh\nexec /usr/bin/env\n' > "${plugin}/bin/installer"
-	pack_archive "${plugin}" "${FAKE_RELEASE_DIRECTORY}/$(plugin_name claude).tar.gz"
-	sha256_line "${FAKE_RELEASE_DIRECTORY}/$(plugin_name claude).tar.gz" > "${TEST_ROOT}/SHA256SUMS.txt"
-	publish_entry_scripts
+	replace_claude_installer 'exec /usr/bin/env'
 
 	assert_caller_path_only_passed_on "${planted}" 0 /bin/sh "${FAKE_RELEASE_DIRECTORY}/claude-installer.sh"
+}
+
+@test "entry script on Windows runs no cygpath from a folder of the caller's PATH to convert the harness home" {
+	create_fake_uname MINGW64_NT-10.0-26100 aarch64
+	cat > "${FAKE_BIN}/cygpath" <<'SCRIPT'
+#!/usr/bin/env sh
+printf 'C:\\converted%s\n' "$2"
+SCRIPT
+	chmod +x "${FAKE_BIN}/cygpath"
+	# The fake uname must be found first when the release is created, so that the release's archives name Windows ARM64
+	export PATH="${FAKE_BIN}:${PATH}"
+	create_fake_release
+	local planted="${TEST_ROOT}/planted"
+	plant_programs "${planted}" cygpath
+	replace_claude_installer 'exec /usr/bin/env'
+
+	assert_caller_path_only_passed_on "${planted}" 0 /bin/sh "${FAKE_RELEASE_DIRECTORY}/claude-installer.sh"
+}
+
+# shasum is a Perl script, so PERL5LIB, PERL5OPT and PERLLIB would make it load code from the folders that they name,
+# which a sandboxed session may be able to write
+@test "entry script verifies a download with shasum without Perl's variables, which the installer still receives" {
+	simulate_posix_platform
+	export PATH="${FAKE_BIN}:${PATH}"
+	create_fake_release
+	replace_claude_installer 'printf "%s %s %s\n" "${PERL5LIB-unset}" "${PERL5OPT-unset}" "${PERLLIB-unset}"'
+	hide_sha256sum
+	# Stands for shasum -a 256 with the file on standard input, which writes the digest as sha256sum does; records
+	# that it ran and which of Perl's variables it received
+	cat > "${FAKE_BIN}/shasum" <<'SCRIPT'
+#!/bin/sh
+printf 'ran\n' >> "${TEST_ROOT}/shasum.log"
+for name in PERL5LIB PERL5OPT PERLLIB; do
+	eval "[ -z \"\${${name}+set}\" ]" || printf '%s\n' "${name}" >> "${TEST_ROOT}/shasum.log"
+done
+if [ -x /usr/bin/sha256sum ]; then
+	exec /usr/bin/sha256sum
+fi
+exec /usr/bin/shasum -a 256
+SCRIPT
+	chmod +x "${FAKE_BIN}/shasum"
+
+	run env PERL5LIB=/planted/lib PERL5OPT=-Mplanted PERLLIB=/planted/perllib \
+		/bin/sh "${FAKE_RELEASE_DIRECTORY}/claude-installer.sh"
+
+	[ "$(cat "${TEST_ROOT}/shasum.log")" = "ran" ]
+	[ "${status}" -eq 0 ]
+	[ "${output}" = "/planted/lib -Mplanted /planted/perllib" ]
+}
+
+# curl reads a curlrc file, such as ~/.curlrc, whose options can change what it downloads and where it writes, unless
+# its first argument is -q (curl's manual, -q, --disable)
+@test "entry script keeps curl from reading a curlrc file" {
+	simulate_posix_platform
+	export PATH="${FAKE_BIN}:${PATH}"
+	create_fake_release
+	mv "${FAKE_BIN}/curl" "${FAKE_BIN}/release-curl"
+	cat > "${FAKE_BIN}/curl" <<'SCRIPT'
+#!/bin/sh
+printf '%s\n' "$1" >> "${TEST_ROOT}/curl-first-arguments"
+exec "${FAKE_BIN}/release-curl" "$@"
+SCRIPT
+	chmod +x "${FAKE_BIN}/curl"
+
+	run /bin/sh "${FAKE_RELEASE_DIRECTORY}/claude-installer.sh"
+
+	[ "${status}" -eq 0 ]
+	[ "$(cat "${TEST_ROOT}/curl-first-arguments")" = "-q" ]
 }
 
 # Requirement: R-I72

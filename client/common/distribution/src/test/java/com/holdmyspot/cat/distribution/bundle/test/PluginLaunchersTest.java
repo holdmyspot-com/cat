@@ -155,7 +155,7 @@ public final class PluginLaunchersTest
 			PluginLaunchers.write(List.of(READ_PART, SESSION_START), Platform.WINDOWS_X64, true, bin);
 
 			requireThat(Files.readString(bin.resolve("read-part")), "posixLauncher").
-				contains("cat_launcher_bin=$(CDPATH= cd -P -- \"$(dirname -- \"$cat_launcher_self\")\" && pwd -P)");
+				contains("cat_launcher_bin=$(CDPATH= cd -P -- \"${cat_launcher_self%/*}\" && pwd -P)");
 			requireThat(Files.readString(bin.resolve("read-part.cmd")), "batchLauncher").
 				contains("for %%I in (\"%~dp0.\") do set \"BIN=%%~fI\"\r\n");
 			requireThat(names(bin), "launchers").isEqualTo(Set.of("java", "java.cmd", "launcher.args.template",

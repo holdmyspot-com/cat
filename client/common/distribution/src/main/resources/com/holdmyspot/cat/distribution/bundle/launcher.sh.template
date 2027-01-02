@@ -13,15 +13,23 @@ for cat_launcher_name in $(env | sed -n 's/=.*//p'); do
     DYLD_*) unset "$cat_launcher_name" ;;
   esac
 done
-cat_launcher_self=$0
+# The folder of this file is taken from its path by the shell itself, and a failing readlink stops the launcher: an
+# empty folder name would leave cd in the current folder, whose runtime a sandboxed session may have planted
+case $0 in
+  */*) cat_launcher_self=$0 ;;
+  *) cat_launcher_self=./$0 ;;
+esac
 while [ -L "$cat_launcher_self" ]; do
-  cat_launcher_link=$(readlink -- "$cat_launcher_self")
+  cat_launcher_link=$(readlink -- "$cat_launcher_self") || {
+    printf 'CAT cannot start: readlink could not read the symbolic link %s\n' "$cat_launcher_self" >&2
+    exit @STATUS@
+  }
   case $cat_launcher_link in
     /*) cat_launcher_self=$cat_launcher_link ;;
-    *) cat_launcher_self=$(dirname -- "$cat_launcher_self")/$cat_launcher_link ;;
+    *) cat_launcher_self=${cat_launcher_self%/*}/$cat_launcher_link ;;
   esac
 done
-cat_launcher_bin=$(CDPATH= cd -P -- "$(dirname -- "$cat_launcher_self")" && pwd -P) || exit @STATUS@
+cat_launcher_bin=$(CDPATH= cd -P -- "${cat_launcher_self%/*}" && pwd -P) || exit @STATUS@
 cat_launcher_runtime=$cat_launcher_bin/@RUNTIME@
 cat_launcher_java=$cat_launcher_runtime/bin/@JAVA@
 if [ ! -f "$cat_launcher_java" ] || [ ! -x "$cat_launcher_java" ]; then

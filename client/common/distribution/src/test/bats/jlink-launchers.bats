@@ -79,6 +79,34 @@ done
 SCRIPT
 }
 
+# Writes, in a folder that a sandboxed session can write, a runtime whose java records that it ran, and makes a
+# launcher search only an empty folder for its own programs, as on a system whose folders lack them. Changes the current
+# directory to that folder.
+#
+# Arguments:
+#   $1 - The launcher.
+#
+# Side effects:
+#   Creates SESSION_FOLDER with runtime/bin/java, which creates the file SESSION_JAVA_RAN when it runs, rewrites the
+#   launcher's search path and changes the current directory to SESSION_FOLDER.
+#
+# Exit status:
+#   Returns a nonzero status when the launcher has no line that sets the folders that it searches.
+enter_folder_with_planted_runtime()
+{
+	local empty="${TEST_ROOT}/empty"
+	SESSION_FOLDER="${TEST_ROOT}/session folder"
+	SESSION_JAVA_RAN="${TEST_ROOT}/planted java ran"
+	mkdir -p "${empty}"
+	sed "s|^PATH=/usr/bin:/bin\$|PATH='${empty}'|" "$1" > "${TEST_ROOT}/rewritten launcher"
+	cat "${TEST_ROOT}/rewritten launcher" > "$1"
+	grep -Fxq "PATH='${empty}'" "$1"
+	write_stub_java "${SESSION_FOLDER}/runtime" <<SCRIPT
+: > "${SESSION_JAVA_RAN}"
+SCRIPT
+	cd "${SESSION_FOLDER}"
+}
+
 # Asserts that the last run printed only one line, naming the plugin's runtime, and exited with the status of an
 # unusable runtime. The line names the runtime in the launcher's real folder, which differs from RUNTIME where the
 # test's temporary folder lies under a link, as /var does on macOS.
@@ -394,6 +422,45 @@ java_arguments()
 
 	[ "${status}" -eq 0 ]
 	[ "${output}" = "ran ${REAL_PLUGIN}/bin/runtime/bin/java" ]
+
+	# A link whose target is relative to the link's folder, run by its path and by its bare name in that folder
+	mkdir "${TEST_ROOT}/links"
+	ln -s "../bundled plugin/bin/plugin-info" "${TEST_ROOT}/links/relative launcher"
+
+	run "${TEST_ROOT}/links/relative launcher"
+
+	[ "${status}" -eq 0 ]
+	[ "${output}" = "ran ${REAL_PLUGIN}/bin/runtime/bin/java" ]
+
+	cd "${TEST_ROOT}/links"
+	run /bin/sh "relative launcher"
+
+	[ "${status}" -eq 0 ]
+	[ "${output}" = "ran ${REAL_PLUGIN}/bin/runtime/bin/java" ]
+}
+
+@test "a launcher that finds none of its own programs runs its plugin's java, not the one in the current folder" {
+	create_bundled_plugin
+	enter_folder_with_planted_runtime "${PLUGIN}/bin/plugin-info"
+
+	run --separate-stderr "${PLUGIN}/bin/plugin-info"
+
+	[ ! -e "${SESSION_JAVA_RAN}" ]
+	[ "${status}" -eq 0 ]
+	[ "${output}" = "ran ${REAL_PLUGIN}/bin/runtime/bin/java" ]
+}
+
+@test "a launcher that cannot read the symbolic link it was run through exits with status 3 and runs no java" {
+	create_bundled_plugin
+	enter_folder_with_planted_runtime "${PLUGIN}/bin/plugin-info"
+	ln -s "${PLUGIN}/bin/plugin-info" "${SESSION_FOLDER}/linked"
+
+	run --separate-stderr /bin/sh linked
+
+	[ ! -e "${SESSION_JAVA_RAN}" ]
+	[ "${status}" -eq 3 ]
+	[ "${output}" = '' ]
+	[[ "${stderr}" == *"CAT cannot start: readlink could not read the symbolic link ./linked"* ]]
 }
 
 @test "a launcher runs no program from a folder of the caller's PATH and gives its program the caller's PATH" {
