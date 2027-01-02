@@ -97,6 +97,29 @@ SCRIPT
 	assert_caller_path_only_passed_on "${planted}" 0 /bin/sh "${FAKE_RELEASE_DIRECTORY}/claude-installer.sh"
 }
 
+# Git Bash's tar, without a PATH, searches the current folder for gzip and not /usr/bin. Linux's default search finds
+# gzip in /usr/bin, which is why the test reads the PATH that tar received
+@test "entry script gives tar a PATH of its own folders, on which tar finds gzip, when the caller has no PATH" {
+	# Under Git Bash, the script would otherwise add Git's folders of native programs to the PATH
+	simulate_posix_platform
+	export PATH="${FAKE_BIN}:${PATH}"
+	create_fake_release
+	# Stands for tar, which starts gzip by name to read a compressed archive: records the PATH that it received and runs
+	# tar
+	cat > "${FAKE_BIN}/tar" <<'SCRIPT'
+#!/bin/sh
+/usr/bin/env | /usr/bin/grep '^PATH=' >> "${TEST_ROOT}/tar-paths" || echo 'no PATH' >> "${TEST_ROOT}/tar-paths"
+exec /usr/bin/tar "$@"
+SCRIPT
+	chmod +x "${FAKE_BIN}/tar"
+
+	run env -u PATH /bin/sh "${FAKE_RELEASE_DIRECTORY}/claude-installer.sh"
+
+	[ "${status}" -eq 0 ]
+	sort -u "${TEST_ROOT}/tar-paths"
+	[ "$(sort -u "${TEST_ROOT}/tar-paths")" = "PATH=${FAKE_BIN}:/usr/bin:/bin" ]
+}
+
 # shasum is a Perl script, so PERL5LIB, PERL5OPT and PERLLIB would make it load code from the folders that they name,
 # which a sandboxed session may be able to write
 @test "entry script verifies a download with shasum without Perl's variables, which the installer still receives" {

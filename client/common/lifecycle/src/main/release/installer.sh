@@ -221,8 +221,11 @@ cat_download_verified()
 #   Exits nonzero when extraction fails or the archive holds anything other than that one directory.
 cat_extract()
 {
-	# Reading the archive from standard input keeps tar from taking a Windows drive, such as C:, for a remote host
-	(cd "$2" && tar -xzf - < "$1")
+	# Reading the archive from standard input keeps tar from taking a Windows drive, such as C:, for a remote host.
+	# tar starts gzip by name, so it needs this script's PATH also when the caller had none and the shell therefore does
+	# not export it: without a PATH, Git Bash's tar searches the current folder for gzip and not /usr/bin. The subshell
+	# keeps the export from the installer, which receives the caller's PATH
+	(export PATH && cd "$2" && tar -xzf - < "$1")
 	if [ "$(ls -A "$2")" != "$3" ] || [ ! -d "$2/$3" ] || [ -L "$2/$3" ]; then
 		echo "The archive $(basename -- "$1") does not hold exactly the directory $3." >&2
 		exit 1
