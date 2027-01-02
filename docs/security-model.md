@@ -446,6 +446,11 @@ after CAT checked it can still receive the worktree's files. CAT checks a campai
 folder, also when the repository's configuration names another work tree (`core.worktree`), whose files the checkout
 would otherwise overwrite.
 
+Do not run Git in a campaign's worktree outside the sandbox, and do not open that folder in an editor or a shell whose
+prompt uses Git. The session's commands can change the worktree's `.git` file, so that it leads Git to settings that
+start a program, which then runs outside the sandbox. CAT does not prevent this yet; closing it is open work. To look at
+the files, use a program that starts no Git.
+
 CAT deletes an output that it saved for a Codex agent once the agent has read its last part. When Codex cuts a tool's
 result, CAT keeps the outputs instead. Codex's hook that runs after a tool call records the cut with an empty file in the
 session's folder and another in the temporary folder, which `TMPDIR` or `TEMP` names, or else Java's default. When a

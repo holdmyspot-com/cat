@@ -1041,11 +1041,11 @@ tier. Tier abbreviations: U = unit, E = end-to-end.
 | R-W10 | Control source: the incumbent's staged source with the target prompt file emptied to zero bytes, each dependent that the contract author lists removed (a file deleted, a hook registration unregistered, or an exact span deleted), and every other prompt file unchanged, the same for every candidate; the proposal lists the target and each dependent with the instruction it serves, and CAT refuses an entry that names the target, a path outside the prompt system and the project-built trial plugins, or a span that does not occur exactly once. | §4.4, §6.1, D71, D72, D78 | WI-65, WI-75, WI-76, WI-81, WI-91 | U: `StagedSourceTest`, `ControlSourceTest`, `ProposalTest`, `OptimizerCoreTest` |
 | R-W11 | Delivery writes each confirmed prompt test's values file with every test case of the campaign, and the scenario and workspace of each created or edited prompt test, on a prompt certified delivery and when the user keeps the incumbent; staging excludes the confirmed prompt test directories; a stopped campaign writes none. | §4.4, §4.7, D60 | WI-67 | U: `DeliveryTest`, `StagedSourceTest`, `DeliveryPlanTest`, `DriverTest`, `OptimizerCoreTest`, `ScenarioTest`, `DeliveredTestTest`, `ProposalSchemaTest`, `PromptTestLocationsTest` |
 | R-W12 | Trial plugins: `prompt.json` in the target's test directory lists, per harness, the plugins that trials install, each by name with an optional `build` (`command`, `output`); `start` refuses, before creating anything, a target without it or without a key for its harness, naming the file, and a listed plugin without `build` whose name matches a plugin manifest tracked in the project; `start` runs each build command in the optimization worktree and stops, with the exit status and the end of the output, on a failed command, a missing manifest or a different manifest name; a plugin the project does not build is copied from the user's single installed copy; each base is copied into campaign storage once; CAT maps prompt-system directories, or else single files, onto each project-built base by comparing files, lists a participating file that no mapping covers, warns on a mapped file that differs, and refuses a target that would not load in trials; each staged source, the control source included, has a copy of each project-built plugin with its mapped files written over the base; every trial installs exactly the listed plugins and reuses the user's approvals of their hooks, by hook declaration hash from the user's installed `cat@cat` for a copy of it and for CAT built by the project, and by full native hash for a copy of any other installed plugin, while another project-built plugin's hooks get no approval and the proposal says that approving them does not change this; each plugin's name, base identity, build command and mappings are measurement conditions. | §3.1, §4.4, §5, §6.1, D69, D78, D167, D367 | WI-73, WI-81, WI-162, WI-464 | U: `PromptConfigurationTest`, `InstalledPluginsTest`, `PluginMappingTest`, `StagedSourceTest`, `ProposalTest`, `ProposalSchemaTest`, `OptimizerCoreTest`, `CodexRunnerTest`, `CodexProjectBuiltCatHooksTest`, `ClaudeRunnerTest`, `RunnerSessionsTest`; E: WI-71's prompt certification campaign |
-| R-W13 | CAT session directories: one component, `SessionDirectory`, is the only code that names `.cat/sessions`, `.cat/work` or a session directory; it creates `.cat/sessions/<session-id>/` and its `temp/` (the session's `CAT_TEMP`) on first use and writes a marker naming the harness and its configuration directory, never overwriting one; the session ID is the hook input's `session_id` or the tool shell's `CLAUDE_CODE_SESSION_ID` or `CODEX_THREAD_ID`, in canonical UUID form; the injected rules name the directory that the agent's own commands resolve; SessionStart removes each other session directory whose marker is more than 24 hours old and whose transcript the marker's configuration directory no longer holds (a Codex transcript in `archived_sessions/` counts as held), never one without a marker; SessionStart leaves every `.cat/work/` entry in place (the move to `.cat/sessions/` was removed in `f00804a7a5`); CAT neither writes nor deletes `.cat/work/temp`; the Codex PostToolUse hook deletes a `run-part-*` folder that `run-part` saved once its last part arrives uncut; after Codex truncates any result, the thread deletes no saved output. | D79, D81 | WI-83, WI-87 | U: `SessionDirectoryTest`, `SessionSweepTest`, `ClaudeSessionStartHookTest`, `CodexSessionStartHookTest`, `CodexRunPartTest`, `HarnessRunnerOptionsTest`, `CodexRunnerCliTest`, `ToolScopeTest`, `CodexPostToolUseHookTest`; E: WI-83's and WI-87's exit checks in both harnesses |
+| R-W13 | CAT session directories: one component, `SessionDirectory`, is the only code that names `.cat/sessions`, `.cat/work` or a session directory; it creates `.cat/sessions/<session-id>/` and its `temp/` (the session's `CAT_TEMP`) on first use and writes a marker naming the harness and its configuration directory, never overwriting one; the session ID is the hook input's `session_id` or the tool shell's `CLAUDE_CODE_SESSION_ID` or `CODEX_THREAD_ID`, in canonical UUID form; the injected rules name the directory that the agent's own commands resolve; SessionStart removes each other session directory whose marker is more than 24 hours old and whose transcript the marker's configuration directory no longer holds (a Codex transcript in `archived_sessions/` counts as held), never one without a marker; SessionStart leaves every `.cat/work/` entry in place (the move to `.cat/sessions/` was removed in `f00804a7a5`); CAT neither writes nor deletes `.cat/work/temp`; the Codex PostToolUse hook deletes a `run-part-*` folder that `run-part` saved once its last part arrives uncut, if the hook can tell that the same thread saved it and Java can hold folders open (D427); after Codex truncates any result, the thread deletes no saved output. | D79, D81 | WI-83, WI-87 | U: `SessionDirectoryTest`, `SessionSweepTest`, `ClaudeSessionStartHookTest`, `CodexSessionStartHookTest`, `CodexRunPartTest`, `HarnessRunnerOptionsTest`, `CodexRunnerCliTest`, `ToolScopeTest`, `CodexPostToolUseHookTest`; E: WI-83's and WI-87's exit checks in both harnesses |
 | R-W14 | Passing trials' project copies: once a trial's passing verdict is recorded, the driver deletes its effects and its initial project; a guard-pilot control trial loses both once its evaluator passes every assertion; a failed trial, an attempt that ends without an outcome and a trial whose verdict is not recorded keep them; a failed deletion ends the pilot once its running sessions end. | §4.4, D51 | WI-88 | U: `DriverTest`, `GuardPilotTest` |
 | R-W15 | Trial workspace: each candidate's base source holds only the prompt system (every file at or below an in-project prompt source, every instruction file and harness project directory file, the in-project loader configuration, `.cat/rules/`, every file that a plugin mapping covers and every in-project dependent), with the overlay applied and links dereferenced; a trial's workspace adds its prompt test's `workspace/` at the workspace root, with each link whose target is another entry of `workspace/` kept as a link and each other link replaced by a copy of its target, which CAT reads when it checks the proposal and records in the contract, with placeholders replaced in a target inside a test root; control and candidate trials of a test receive the same workspace files; no trial receives a prompt test directory, a shared file inside a test root or the prompt test configuration; plugin copies and prompt measurement use the base source; the contract author and test revision sessions keep the whole fork; CAT refuses an unknown scenario section, and a link that is absolute, missing, outside the project, cyclic, holds itself, reaches a prompt test directory, copies a prompt file, or that Git records where the checkout holds another kind of file; a draft resolves a link at the prompt test's project path, draft first; delivery replaces the link of a test whose shared file changed with a copy; a stored guard pilot applies only to the base selection it ran on. | §4.4, §6.3, D82 | WI-89 | U: `StagedSourceTest`, `TrialSelectionTest`, `TestWorkspacesTest`, `WorkspaceStagingContractTest`, `FakeWorkspaceContractTest`, `GuardPilotTest`, `DriverTest`; E: WI-71's guard pilots |
 | R-W16 | Without a prompt test configuration, `start`'s refusal lists every plugin installed in the harness home with its version and every plugin manifest tracked in the project; the skill asks which ones the prompt's users have, writes `prompt.json` from the answer, shows it and runs `start` again. When CAT is a trial plugin, `.cat/rules/` is an in-project prompt source that a candidate may create rules in; a trial plugin is CAT when its manifest's `repository` matches CAT's after ignoring scheme and host case, a trailing `/` and a trailing `.git`, whatever its name or marketplace, and the campaign records each trial plugin's repository, a missing one meaning not CAT. Only `https://github.com/holdmyspot-com/cat` is CAT's repository; the former `https://github.com/cowwoc/cat`, which CAT 1.0.x and 1.1 manifests state, is not (user ruling, 2026-10-22). | §4.3, §4.4, §8, D30, D92, D93 | WI-119 | U: `OptimizerCoreTest`, `EditableFilesTest`, `InstalledPluginsTest`, `PluginManifestTest`; E: installed skill |
-| R-W17 | The optimization worktree's registration (add, recreate, remove, repair) is served outside the session's sandbox: by the session's request server, in a nested session by the nested session's runner, and in place by a process that no sandbox confines, for both harnesses. The request names an operation and a campaign and no path or Git argument. A campaign that is not the session's, a link, an `add` over an existing worktree, a writable `.git/config` or `.git/hooks`, and a missing server are refused with status 2 before anything changes. | §4.2, §8 | WI-145 | U: `WorktreeRequestClientTest`, `ForkTest`, `RequestServerTest`, `SessionRequestBrokerTest`; E: the WI-145 live checks, each with a receipt under WI-15's receipt rule |
+| R-W17 | The optimizer creates, fills, repairs and removes the optimization worktree itself, in the session's sandbox, for both harnesses and in nested sessions. The worktree has a Git folder of its own in campaign storage, and a campaign changes nothing in the repository's `.git/worktrees`. Its base commit is recorded at `start`. A moved or copied project, and an unlocked campaign of an earlier version, are repaired by the next campaign command except `status`. | §4.2, D427 | WI-584 | U: `ForkTest`, `SessionSweepTest`, `RequestServerTest`, `SessionRequestBrokerTest`; E: WI-584's live gate. Not written. The WI-145 evidence covers the earlier mechanism only. |
 
 ### 3.6 Measurement, contract and lifecycle
 
@@ -1242,8 +1242,8 @@ tier. Tier abbreviations: U = unit, E = end-to-end.
 | R-I111 | In a `run-part` command whose `rg` writes straight into the saved output, `rg` runs with `--max-columns=500 --max-columns-preview` and prints every line it finds, on POSIX through the `rg` override and in PowerShell through `RipgrepOutputLimit`; no line limit applies and `CAT_RG_LINE_LIMIT` has no effect. | D240 | WI-245 | U: `RipgrepOutputLimitTest`, `CodexRunPartTest`, `codex-plugin-launchers.bats` |
 | R-I112 | The sandbox policy reader follows Claude Code 2.1.337: it recognizes every option of 2.1.337's `--help` output with the arity Claude Code gives it, accepts `--reply-on-resume` as a flag with no effect on the sandbox, still refuses the options whose effect it cannot read and every option that 2.1.337 does not list, and names 2.1.337 in its refusals. Every other release fact that it encodes matches 2.1.337, apart from the deliberate denial of the whole `.claude` and configuration folders to a child and the facts that `ClaudeRelease` lists as unsettled, which are read in the safe direction; it denies the shared git `hooks` and `config` of a linked worktree, reads a managed `sandbox.enabledPlatforms` (the PATH check counting no denial on a platform it leaves out), refuses a native Windows session whose asking command the sandbox confines, keeps the sandbox on under the user's `sandbox.enabled: true` when the managed settings or `--settings` forbid unsandboxed commands, decides a Claude Code parent's sandbox by the asking command's probe file (R-I114) instead of a self-relaunch hold, keeps a non-object managed `sandbox` or `sandbox.filesystem`'s locks restrictive, counts only the not-installed `plugin uninstall` answer as absence, and writes the installer's read-only entries on Windows. | D241 | WI-247 | U: `ClaudeOptionTableTest` on the recorded 2.1.337 help output, a test that a session started with `--reply-on-resume` gets its policy, and the tests of each corrected fact |
 | R-I113 | For each harness, the sandbox policy reader holds facts per scanned version, shared where versions agree; it reads a session by the facts of the newest scanned version at or below the running version (the lowest for a version below the range); for an unscanned version it refuses nothing for a detected difference and the request server and `sandbox-status` print a notice naming the version, the scanned range, the version used and each difference; a scanned version keeps its refusals. Each fact records its harness, the first version it is known to apply to, the version it is known to stop at where one is known, and for each limit whether it is exact or only the oldest scanned or observed version that shows it. A fact recorded without scanning a version applies to every version in its range with all of its effects. Claude Code covers 2.1.318 and 2.1.337, Codex 0.160.0. | D242 | WI-248 | U: per-version fact selection for each harness (below, inside, between and above the range), the notice, an unscanned session with an unlisted option that is not refused, a scanned session that still is, a fact recorded without a scan applying from its first version and not from its stop version, and each limit's exactness |
-| R-I114 | A Claude Code parent's sandbox is tested at the command that asks for a child: the request server deletes and recreates its session's probe folder under `<config>/plugins/data/cat-cat/` at start, and the session-start sweep removes ended sessions' probe folders; each runner launcher and prompt-optimizer command that sends a session request first creates, exclusively, a file there named by the request and holding a random value the request carries; the server reads and deletes that one file per request, and a request without a value or with a malformed one counts as an absent file; the child's bound, link-target checks and worktree operations for the request all use the reading the probe selects. Present and matching: the child gets no sandbox, and an optimizer trial is refused. Absent or not matching: the child gets Claude Code's sandbox with the intersection of the policy read from the current settings and its needs, whatever `sandbox.enabled` says, and on native Windows the request is refused. No reader of the start environment or self-relaunch hold remains; `sandbox-status` uses the same probe. | D243 | WI-247 | U: request-server tests for present, absent, mismatched and concurrent probe files, a launcher and optimizer test that each request creates its own file, a test that settings with `sandbox.enabled: false` and an absent file give a sandboxed child, the native Windows refusal, and a sandbox-status test; E: E7 and E1 in Claude Code |
-| R-I115 | A Codex parent's sandbox is tested by the same per-request probe in `<CODEX_HOME>/plugins/data/cat-cat/`, recreated at server start and swept with ended sessions; for both harnesses a present file counts only where the policy read for the parent denies writes to the probe folder, and otherwise the reader's on/off decides; a present and matching file gives an unsandboxed child, an absent or mismatched one the parent's sandbox type with the Windows implementation selection kept; the Codex `prompt-optimizer`'s trials keep the reader's on/off; Codex `sandbox-status` uses the probe; the server and the asking command take the probe folder from the session marker's configuration folder. | D244 | WI-247 | U: Codex request-server tests for present, absent, mismatched and concurrent probe files, a present file under a policy that grants the probe folder falling back to the reader, the Claude counterpart of that fallback, and the Codex optimizer keeping the reader; E: E1 in Claude Code |
+| R-I114 | A Claude Code parent's sandbox is tested at the command that asks for a child: the request server deletes and recreates its session's probe folder under `<config>/plugins/data/cat-cat/` at start, and the session-start sweep removes ended sessions' probe folders, except on Windows (WI-583); each runner launcher and prompt-optimizer command that sends a session request first creates, exclusively, a file there named by the request and holding a random value the request carries; the server reads and deletes that one file per request, and a request without a value or with a malformed one counts as an absent file; the child's bound, link-target checks and worktree operations for the request all use the reading the probe selects. Present and matching: the child gets no sandbox, and an optimizer trial is refused. Absent or not matching: the child gets Claude Code's sandbox with the intersection of the policy read from the current settings and its needs, whatever `sandbox.enabled` says, and on native Windows the request is refused. No reader of the start environment or self-relaunch hold remains; `sandbox-status` uses the same probe. | D243 | WI-247 | U: request-server tests for present, absent, mismatched and concurrent probe files, a launcher and optimizer test that each request creates its own file, a test that settings with `sandbox.enabled: false` and an absent file give a sandboxed child, the native Windows refusal, and a sandbox-status test; E: E7 and E1 in Claude Code |
+| R-I115 | A Codex parent's sandbox is tested by the same per-request probe in `<CODEX_HOME>/plugins/data/cat-cat/`, recreated at server start and swept with ended sessions; for both harnesses a present file counts only where the policy read for the parent denies writes to the probe folder, and otherwise the reader's on/off decides; a present and matching file gives an unsandboxed child, an absent or mismatched one the parent's sandbox type with the Windows implementation selection kept; the Codex `prompt-optimizer`'s trials keep the reader's on/off; Codex `sandbox-status` uses the probe; the server and the asking command each find the probe folder in their own configuration folder, never through the session's marker (WI-583). | D244 | WI-247 | U: Codex request-server tests for present, absent, mismatched and concurrent probe files, a present file under a policy that grants the probe folder falling back to the reader, the Claude counterpart of that fallback, and the Codex optimizer keeping the reader; E: E1 in Claude Code |
 | R-I116 | While a campaign runs, no slot folder and no authoring copy is deleted: a released slot keeps its folder and only its contents are emptied and rebuilt, and authoring copies, including those of a failed preparation or author start, are deleted together when the campaign's current run ends, with any left by a crashed run, or by a run whose interrupted sessions had not ended within 15 seconds of the interrupt or could not be interrupted, deleted when the campaign next runs, before its first session. | D245 | WI-249 | U: a slot release test that the slot folder remains with empty contents, an authoring test that a finished author's copy remains until the campaign ends, and a campaign-end test that removes them; E: E7 and E1 in Claude Code |
 | R-I117 | The proposal lists each blocked edit that the contract author finds, with the requirement or conflict, the path, the resolved target and the limit; a conflict that an external edit resolves lists that edit as a resolution that CAT cannot make; no choice makes an external file editable; a blocked edit is an edit to a file outside the editable files, so no derived source inside the project is one; the contract author's request marks each loaded file as editable or read-only from the editable files that CAT checks the proposal's blocked edits with; `contract check` and CAT's check at the session's end refuse a blocked edit or a referenced file at an editable path, so the author corrects it before a proposal is shown; the proposal shows each blocked-edit and referenced-file reason that confirmation is refused for, each once; the proposal validator accepts and checks these entries. | D246, D249 | WI-250, WI-253 | U: proposal parsing and validation tests for a blocked edit and for a conflict resolution that is an external edit, a rendering test of the proposal text, and the contract author's instructions; tests of the request's marks, of the two checks' refusal of an editable path, and of the rendered refusals; E: E7, E1 and E3 in Claude Code |
 | R-I120 | (User rulings, 2026-12-05 and 2026-12-06.) A parent chooses the tier of each agent by one set of ordered questions that both harnesses ship as the same text, in a common rule file for each family (`executor-tier-questions.md`, `reviewer-tier-questions.md`, `planner-tier-questions.md`, `research-tier-questions.md`); each harness's rule for the family holds a table of each tier's path, model, effort and one example, whose bindings are those of the agent definitions, and Claude Code's executor and research rules also hold the cases of R-I245, which select the low tier before the questions. Executors have four tiers and every other family has three, except the assertion-evaluator family, which has four (D256, R-L32), and the role agent families (the assertion linter, the trial failure classifier, the prompt approach ranker, the contract author and the prompt author; D258, R-E27); no parent's questions choose among the agents of those families, the optimizer chooses them, and no delegation rule routes them or lists them; the paths are mutually exclusive, the first yes selects its tier and the last tier is "otherwise". A reviewer's tier, including a requirements review of an executor's commits, follows from the review brief alone and never from the executor's tier; the rule gives the independence example. Apart from those cases, the subject, the importance, an estimate of the difficulty, a previous attempt's tier and another agent's tier select nothing, a failed attempt alone selects no other tier (the parent clarifies the brief and answers again), and a choice that a user or a documented interface can observe goes to the parent or a planner. Claude's `executor-xhigh` bound `fable` at `high` effort (R-I188 binds `opus` at `high`), with the Claude evaluator version raised; since D258 it is no optimizer role's profile. | D251, D258 | WI-255 | U: `BundledRuleAudienceTest` (the shipped tables, the shared question text and its order), `AgentBindingsTest`, `ClaudeProfileInventoryTest`, `ClaudeJudgeVersionTest` |
@@ -1471,6 +1471,10 @@ check alone cannot pass a claim about agent behavior. Record an unavailable tran
 | R-I341 | On Windows, no Codex sandbox implementation can change, add to or rename a folder from which an entry script or the installed updater runs code, also when the session may write the home folder. | §8, D421 | WI-575, WI-576, WI-577 | Not written. `mxc` unproven. |
 | R-I342 | The installer starts no harness program that a sandboxed command could have written through a grant, a project or a temporary folder, and records no such `PATH` folder. | §8, D423 | WI-578 | Not written. |
 | R-I343 | On Linux and macOS, an entry script starts no download and no installer while a harness process works in the `entry` folder, a folder inside it or a folder above it, and is not refused for a session in another folder. | §8, D424 | WI-575, WI-576 | Not written. macOS unproven. |
+| R-I347 | A hook reads a project or user rule, an include or a rule header only from a regular file with one name, at most 1 MiB, reached through no link below the project or the user's home folder, and within fixed limits on the files, on what it reads and on the text made from them. A refused or invalid rule is left out with the rules that need it. Whatever a session writes, CAT's own rules load, also when the session's folder cannot be used, and the user is told what is missing. | §4.1, D428 | WI-581 | Not written. macOS unproven. |
+| R-I348 | Nothing that a session writes below `.cat/sessions` or `.git/worktrees` can keep CAT's rules out of a later session, or choose a folder or pattern that a hook searches. | §4.1, D79, D428 | WI-581, WI-582 | Not written. macOS unproven. |
+| R-I349 | CAT creates and deletes sandbox probe files only in the configuration folder that the running program finds itself, never in one that a marker names, and through no link below it. | §4.1, D428 | WI-583 | Not written. macOS unproven. |
+| R-I350 | No process outside a session's sandbox runs Git in, or writes files into, a campaign worktree, for a user session or a nested session. In a campaign worktree, a process outside the sandbox only deletes: a hook without starting Git and only while it holds each folder open, and the request server only in a slot that the asking session cannot write. | §4.1, §4.2, D427 | WI-584; WI-450 steps 10 and 11 for slots | Not written. Unmet until both ship. macOS unproven. |
 
 ## 4. Premise gates (WI-0)
 
@@ -13746,9 +13750,11 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 	6. From `<id>` downwards, remove a link, leave its target alone, create the real folder and name the link in the user notice. Refuse a link at `.cat` or `.cat/sessions`.
 	7. Report a refusal as `design.md` §4.1 states for a home-folder project. Today Claude Code gets `{}` and the user learns nothing (`ClaudeRuleInjectionHook.java:185-191`).
 	8. Open `.gitignore` with `NOFOLLOW_LINKS`, and require one hard link (`FileLinks.linkCount`).
-- **Probe (share it with WI-450 probe 5; it blocks nothing on Linux):**
-	- Does macOS return a `SecureDirectoryStream`? JDK source suggests yes. If not, macOS takes step 4's route.
-	- On Windows, does an open file stop the folders above it from being renamed or replaced by a junction? If yes, no swap is possible while the file is open. If no, `docs/security-model.md` states the remaining window. Closing it would need new native code, which the user excluded.
+- **Probe (share it with WI-450 probe 5; it blocks nothing on Linux):** does macOS return a `SecureDirectoryStream`?
+  JDK source suggests yes. CAT checks this when it runs, so macOS needs no other change.
+- **Windows (2027-01-02):** an open file cannot close the swap. Even if it stops the folders above it from being
+  renamed, Java gives a file's real path and its identity only through separate opens by name, between which a swap can
+  happen. WI-584 therefore lets hooks delete nothing there that an earlier step left, and WI-585 closes the writes.
 - **Tests first,** in `ClaudeSessionStartHookTest`, `CodexSessionStartHookTest`, `CodexSubagentStartHookTest`, `CodexPostToolUseHookTest`, `SessionDirectoryTest`, `ProjectRuleLoaderTest`, `RelativeRuleReferenceTest`, `SessionIgnoreTest` and a new test class for the new type:
 
 	| Planted before the hook runs | Required result | Today |
@@ -13825,7 +13831,8 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 	- A folder is swapped for a link during a deletion; nothing at the target is deleted (Linux, macOS).
 	- The Windows junction form of each.
 	- The existing `removesCampaignWorktreesFirst` and `failedWorktreeKeepsSession` still pass.
-- **Accepted limit to record:** `git worktree add` opens its path by name, so a swap between CAT's check and Git's use remains possible.
+- **Closed by WI-584, not a limit:** `git worktree add` opens its path by name, so a swap between CAT's check and Git's
+  use remains possible until WI-584 removes that command.
 - **Gate:** as WI-500, without the live check.
 - **Tier and dependencies:** `executor-xhigh`. Needs WI-500. Release it with WI-500 or next.
 - **Also covered, from reviews of the WI-500 commit (read from code, not run):** the removal at session start must not
@@ -13834,10 +13841,15 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
   its `.deleted` record by path. `core.worktree` can redirect `reset --hard` of `GitWorktreeRegistrar`: confirm before
   the merge that the item's commits close it. Tests: a linked worktree folder; `.git` swapped after it is read, and
   while `git rev-parse` runs.
-- **Routes still open (security review, 2027-01-01):** the registrar follows a Git folder that was swapped or belongs
-  to another repository; the cleanup of probe folders trusts a marker file; a path that a command printed selects the
-  trusted project; a locked worktree without `.git` is deleted. A planner designs these together with WI-532 before
-  any follow-up. Not merged.
+- **No route stays open here (2027-01-02).** The security review of 2027-01-01 found these; each has an owner:
+  - *WI-584, which deletes the registrar:* the registrar follows a Git folder that was swapped or belongs to another
+    repository; a locked worktree without `.git` is deleted; the removal of old sessions starts Git (probed on
+    2027-01-02). WI-584 also replaces this item's tests `removesCampaignWorktreesFirst` and
+    `failedWorktreeKeepsSession`.
+  - *WI-584 step 4:* a path that a command printed selects the trusted project.
+  - *WI-583:* the cleanup of probe folders trusts a marker file.
+- **Evidence:** this item's Linux results for session folders, rules files and saved output still count. On Windows its
+  deletion tests no longer apply to hooks, which delete nothing there after WI-584. Not merged.
 - **Status:** in progress (started 2027-01-01).
 
 ### WI-503 — The request server uses only the session's real folder
@@ -13864,21 +13876,8 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 
 ### WI-504 — Project rules are read only from the project's real rules folder
 
-- **Outcome:** no file outside `<project>/.cat/rules` reaches a session as a project rule, an include or a rule copy.
-- **Problem (read from code, not run):** `<common>/ProjectRuleLoader.java:660-661, 674-675, 1630-1631, 1868-1869` compare path text. `:1126-1145` and `:1229-1245` check only the listed folder and the final file. `:1036-1056` reads files without a link check, for their header only. `<common>/MarkdownIncludes.java:48-63` has the same gap. A linked folder such as `.cat/rules/include` makes a hook outside the sandbox read a Markdown file that the session may be denied, and copy it into the session's folder.
-- **Change:** read project rules through the class from WI-500, starting at the project. Keep the wording style of today's refusals. Leave the user's rules under `~/.cat/rules` as they are, so a linked folder there keeps working. Check whether `RelativeRuleReference` and other readers of project rules need the same change.
-- **Tests first,** in `ProjectRuleLoaderTest`:
-	- `.cat/rules/include` links outside and a rule names a file in it, as a lazy load and, in a second case, as an include: the outside text is in neither the rules nor a copy. Fails today.
-	- `.cat/rules` itself is a link: refused, naming the link. Fails today.
-	- A linked `.md` file below `include`: its header is not read. Expected to fail.
-	- The Windows junction form of the first two.
-	- A linked folder below `~/.cat/rules` still loads. Guard.
-- **Gate:** as WI-503.
-- **Tier and dependencies:** `executor-high`. Needs WI-500. A linked `.cat/rules`, or a linked folder below it, is refused under the "Security Gaps" decision.
-- **Worse than stated above:** no race is needed, and not only Markdown files leak. With `.cat/rules/common/s` linked
-  to `~/.ssh`, an include of `s/id_rsa` copies the key into a file that the session can read (`MarkdownIncludes`).
-  Test that case, and one where a rule file is swapped for a link before `readRule` opens it.
-- **Status:** not started.
+- **Status:** replaced by WI-581 (2027-01-02), which takes over its tests. One decision changed: links in the user's
+  `~/.cat/rules` are refused too.
 
 ### WI-505 — One check of the parts of a relative path
 
@@ -13907,10 +13906,13 @@ The user renamed the judge to the assertion evaluator, its top tier `strong` to 
 	3. Fix each gap with a failing test. A gap that needs its own design becomes a work item.
 - **Evidence:** a temporary direct write in a hook class makes the build fail, and removing it makes the build pass. Record both in the hand-back. Add no test that reads source files.
 - **Gate:** `client/mvnw -q -f client/pom.xml verify`; gate 1; hosted Build; a `security-*` review approves the list.
-- **Tier and dependencies:** `executor-xhigh`. Needs WI-500, WI-502, WI-503 and WI-504. Sorting the files can start now.
+- **Tier and dependencies:** `executor-xhigh`. Needs WI-500, WI-502, WI-503 and WI-581. Sorting the files can start now.
 - **Look first at (from WI-502's result):** the optimizer's deletions of campaigns, trials and drafts
   (`FileCampaignStore.delete`); the cleanup of runner requests, slots, nested sessions, results and key files;
   `Delivery`'s writes and deletions in the project.
+- **Which uses of WI-500's class count as safe:** only those that hold each folder open. A use by path outside the
+  sandbox is a gap. Owners: WI-584 for the deletions of sessions and saved outputs by hooks, WI-583 for probe files,
+  WI-585 for what hooks write, and WI-450 steps 10 and 11 for slots.
 - **Status:** not started.
 
 ### Choices applied to WI-510 to WI-529
@@ -14570,6 +14572,10 @@ items below cite.
   10. macOS stays unrun while its CI platforms are disabled. The result and the release notes say that the optimizer is
       untested there and may refuse.
   11. A `security-*` review approves the finished change.
+- **Not covered:** the request server and the nested session's runner still check out campaign worktrees outside the
+  sandbox, and hooks delete by path on Windows. WI-584 closes both, and its release condition says how the two items ship
+  together. Until WI-584 and parts 1 and 3 of this item are released, do not say that the optimizer causes no writes
+  outside the sandbox.
 - **Related:** WI-557 closes links between two sandboxed sessions and takes over this item's earlier `WorkspaceTest` cases.
 - **Tier and dependencies:** `executor-xhigh`, one owner. Needs nothing.
 - **Status:** part 2 is on `v1.0`. Part 1 and an earlier form of part 3 are implemented in clones and not integrated.
@@ -14585,6 +14591,8 @@ items below cite.
 - **Investigate first, because it decides the change:** can each harness's sandbox write `.git/worktrees` of the
   user's repository, and can CAT's installer deny that without stopping `git worktree add`? If so, deny it. If not,
   find which CAT step runs early enough to remove the link, and report the time that stays open.
+- **After WI-584:** CAT neither writes nor deletes in `.git/worktrees`, so denying sandboxed commands that folder costs
+  CAT nothing. Entries that earlier versions made can still lie there.
 - **Tests first:** the chosen step with each of the two links; the target keeps its files. An ordinary worktree stays
   registered.
 - **Gate:** the common gate for WI-520 to WI-528.
@@ -14595,6 +14603,11 @@ items below cite.
 
 - **Problem:** another process of a sandboxed session can add a filter or hook to a repository after CAT lists them
   and before CAT's Git reads them. The program then runs outside the sandbox.
+- **Scope:** the Git commands that CAT still runs outside the sandbox on a repository that a session can write. Known:
+  the listing of ignored files (`IgnoredProjectFiles`), the check for sandbox placeholder files
+  (`SandboxPlaceholderFiles.java:138`) and the ignore check (`SessionIgnore.java:103`). The last two only read and run no
+  filter; a review found no way to start a program through them. List all such commands first. Campaign worktrees and the
+  removal of old sessions belong to WI-584, which removes their Git commands instead of protecting them.
 - **Decided under "Security Gaps" (told to the user on 2027-01-01, who may overrule it):** CAT's Git uses a Git folder
   that CAT owns, outside every folder that the sandbox can write. It carries only repository settings from a list.
 - **Tests first** (`GitTest`): a filter, and a hook, added to the repository after CAT's listing does not run; a
@@ -14651,27 +14664,20 @@ items below cite.
 
 ### WI-538 — A planted session file cannot keep CAT's rules out of later sessions
 
-- **Problem (security re-review of the hook-link fix):** a sparse 3 GB `session.json`, a transcript pattern in it with
-  very many `**/` parts or with `**/x` under `/`, or a sparse `.gitignore`, ends CAT's session-start hook with an
-  error that its catch blocks miss. No later session then receives CAT's rules.
-- **Change:** read both files only when they are regular files, without following a link, and up to a size limit.
-  Accept only the harness's own transcript patterns. Report any `Error` in the hooks' outermost catch block.
-- **Tests first:** one for each of the cases above, for both harnesses: the rules still load and the notice names the
-  file.
-- **Gate:** the common gate for WI-520 to WI-528.
-- **Tier and dependencies:** `executor-high`. Needs WI-502 and WI-504.
-- **Status:** not started.
+- **Status:** replaced by WI-582 (2027-01-02), which takes over its tests. The `.gitignore` limit is in WI-570 part 2.
 
 ### WI-539 — The remaining reads by path in CAT's hooks are safe
 
 - **Problem (left over from WI-500):** (a) a hard link put in place of `.gitignore` before the read; (b) a named pipe
-  swapped in between the type check and the open can block a hook; (c) the marker and other files are read by path;
-  (d) the link notice in `RunnerSessions.servedRequests` has no test.
+  swapped in between the type check and the open can block a hook; (c) files that neither WI-581 nor WI-582 names are
+  read by path, such as the Codex session log that the hook reads from the input's `transcript_path`
+  (`CodexRuleInjectionHook` 252-271); (d) the link notice in `RunnerSessions.servedRequests` has no test.
 - **Probe first for (a):** does either sandbox let a session make a hard link to a file that it cannot read? If not,
   record that and drop (a).
-- **Tests first:** (b) the hook ends and names the pipe; (c) a linked marker is not read; (d) the notice, as a guard.
+- **Tests first:** (b) the hook ends and names the pipe; (c) a linked file of each remaining kind is not read; (d) the notice, as a guard.
 - **Gate:** the common gate for WI-520 to WI-528.
-- **Tier and dependencies:** `executor-high`. Needs WI-502. Coordinate with WI-538, which bounds two of the reads.
+- **Tier and dependencies:** `executor-high`. Needs WI-502 and WI-581, whose reader closes (a) and (b) for `.gitignore`
+  once `SessionIgnore` uses it. Release it with WI-582: until then a swapped-in pipe can still delay a hook.
 - **Status:** not started.
 
 ### WI-540 — A slot that cannot be emptied or opened does not block other sessions
@@ -14897,6 +14903,8 @@ items below cite.
      - Otherwise it adds the lines and tells the user, as today. Links, hard links and read-only files are handled as
        today.
      - Commands inside the sandbox and the request server, which checks its Git first, still ask Git.
+     - This part covers `.gitignore` only. The Git that a hook starts when it removes old sessions belongs to WI-584.
+       Say that hooks start no Git at all only once both have shipped.
      - It reads `.gitignore` only if it is a regular file with one name, and at most 1 MiB of it. A larger file stays
        unchanged, and the notice names it and gives the line to add. It compares the lines before it checks whether the
        file is read-only, so a read-only file that already ignores the folder causes no notice.
@@ -14932,8 +14940,8 @@ items below cite.
      trace whether any hook starts a program other than Git.
   5. macOS stays unrun while its CI platforms are disabled; the result says so.
   6. A `security-*` review approves the finished change.
-- **Tier and dependencies:** `executor-high`. Part 1 needs nothing. Part 2 does not run beside WI-502, WI-538 or WI-539.
-  It takes over WI-538's size limit for `.gitignore`; the named pipe stays in WI-539.
+- **Tier and dependencies:** `executor-high`. Part 1 needs nothing. Part 2 does not run beside WI-502, WI-582 or WI-539.
+  It owns the size limit for `.gitignore`; the named pipe stays in WI-539.
 - **Status:** part 1 merged and pushed to `v1.0` (`9e474ffa87` to `b9abdb813b`) after gate 1 passed; Linux live checks and
   the security approval of the merged change are not recorded here. Part 2 not started.
 
@@ -15065,6 +15073,599 @@ items below cite.
 - **Real-sandbox gate:** on Linux, in each harness, a default session plants a program in an absolute project folder on `PATH`. The built entry script then installs without starting it. After the install, a session started in the home folder cannot replace the recorded program. Repeat on Windows in WI-576's run. macOS is unproven until its probe runs.
 - **Gate:** the common gate for WI-520 to WI-528, with `common/cli`, `common/installer`, `codex/installer` and `claude/installer`; a `security-*` review of the finished change.
 - **Tier and dependencies:** `executor-high`. Part 1 needs nothing. Part 2 needs WI-575 step 4; coordinate with WI-571. Part 3 needs nothing and blocks nothing.
+- **Status:** not started.
+
+### WI-581 — URGENT: a hook reads rules only from real files in the real rules folders
+
+- **Outcome:** R-I347, R-I348, D428.
+- **Problem (high; read from code, not run; also in released v1.0):** hooks run outside the sandbox.
+  - *Links:* with `.cat/rules/common/s` linked to `~/.ssh`, an include of `s/id_rsa` copies the key into the session's
+    folder. No race is needed. `MarkdownIncludes.resolve` (42-64) and `ProjectRuleLoader` (658, 672, 862, 1034-1050,
+    1124-1143, 1227-1243, 1539-1542, 1629, 1869) check path text and the last name only. `RelativeRuleReference` (197-231,
+    287-306) does the same. `~/.cat/rules` has the same hole when it is, or holds, a link into a folder that a session can
+    write.
+  - *Rules kept out by a rule file:* one invalid rule stops all rules, CAT's own included. So do a few small files that
+    include each other many times. So does one file below 1 MiB: text full of `${CAT_RULE_a` without `}` makes the search at
+    `ProjectRuleLoader` 170 scan to the end of the text again and again, a long line of `<!---->` makes
+    `SourceOnlyContent` 161-167 copy the whole line for each comment, and a very long include path can overflow the stack
+    (`MarkdownIncludes` 27-28). Both harnesses stop a hook after 600 seconds, and Claude Code then discards its output.
+  - *Rules kept out by the session's folder:* a linked `.cat` or `.cat/sessions`, a plain file in its place or a folder that
+    nobody may open turns CAT off in Claude Code and stops the session in Codex (`LinkFreeFolder` 864-882,
+    `SessionDirectory` 269-280, `ClaudeRuleInjectionHook` 135-138, `CodexRuleInjectionHook` 207-210).
+- **Change:**
+  0. *Probe first:*
+     - On Linux, does Java's folder open wait on a named pipe? If it does, the reader of change 1 also opens folders, with
+       flags that refuse anything but a folder.
+     - In each harness, for a session and for a subagent, a stand-in hook returns 60,000 characters that begin with the
+       instruction to read the whole text. In Claude Code the agent must read the file that Claude Code names; in Codex the
+       text must arrive whole. If this fails in a harness, change 5 there names the absolute paths of the plugin's rule
+       files instead, and says which project and user rules are missing.
+  1. *Reader.* Move the native open, check and bounded read of `ArchiveSource` into one class in `<common>`. It takes a
+     trusted folder, a relative path and a byte limit. `ArchiveSource` uses it and keeps its behavior, exclusive access and
+     its own open flags included.
+     - Linux and macOS: resolve the trusted folder once, then open each part below it with `openat`, without following a
+       link and without waiting on a pipe. Check the type and a link count of 1 on the open file. Flag values differ
+       between x64 and arm64, as `ArchiveSource` notes.
+     - Windows: open the file for reading without `FILE_FLAG_OPEN_REPARSE_POINT`, and share it for reading, writing and
+       deletion. Require a disk file (`GetFileType`) that is no folder and has a link count of 1. A reparse attribute alone
+       is no reason to refuse, so a deduplicated or cloud file is read. Open the trusted folder too, with the flag that
+       lets a folder be opened (`FILE_FLAG_BACKUP_SEMANTICS`). Ask for both paths with `GetFinalPathNameByHandleW` and
+       `VOLUME_NAME_NT`, which needs no drive letter. Refuse the file when either call fails, or unless its path is the
+       folder's path plus the requested parts, ignoring letter case.
+     - Windows, before the open: check each part below the trusted folder with `RealPaths.isPassedLink`. This names the
+       link and avoids following one that stays in place. The check on the open file decides.
+     - Count the bytes while reading; do not trust a reported size.
+  2. *Listing.* Add a listing to `LinkFreeFolder`, built on `openExisting`. It opens only existing folders, creates
+     nothing, reports a link in words of its own and never removes one. Where folders cannot be held open, it lists by path.
+     It stops reading a folder when a limit of change 6 is reached, also where it lists by path, and never collects all
+     names first. A listing only supplies names; every file goes through the reader. Skip a listed name that the reader
+     does not find and do not print it, because it can come from a folder outside.
+  3. *Users of the reader.* Every read, listing and existence check named under "Links", for project rules (trusted folder:
+     the project) and for user rules (trusted folder: the home folder). Finding an include and reading it become one
+     operation. `LinkFreeFolder.holds`, `LinkFreeFolder.rewrite` (with a byte limit) and `SandboxProbes.take` read through
+     it too. The plugin's own rules, including the walk at `ProjectRuleLoader` 948, and the plugin build keep their
+     behavior.
+  4. *Refusal.* Leave out a project or user rule that is refused or invalid, whatever exception or error reports it, and
+     every rule that includes it or depends on it. Load all others, and always the plugin's own rules. Never name a left-out
+     file as a rule to load. A valid rule whose copy cannot be *written* is still named by its own path (`lazyName`,
+     1080-1089). Show one notice that names each link or cause and the remedy, with no more lines than today's warning
+     allows.
+  5. *Session folder not usable.* On every event that loads rules, when `.cat` or `.cat/sessions` is a link, or when the
+     session's folder, its marker or the agent's rules file cannot be created, opened or written for any other reason, write
+     nothing through a link and answer as follows. Put the plugin's rules, the user's rules, and the project's rules if
+     `.cat` is a real folder that the hook can open, into the response, with their own paths. Begin the text with the
+     instruction to read it whole, including a file that the harness saved it to. Name the path and the cause. Say that this
+     session has no `CAT_TEMP` folder and that CAT commands that need the session's folder refuse, unless that folder exists
+     and only the rules file failed. Codex no longer stops the session for this. A project that is the home folder is
+     refused as before.
+  6. *Limits,* for project rules and for user rules separately, counted over the whole load, including a second rendering
+     after a failed copy:
+     - 10,000 folder entries examined, 1,000 rule files and 64 MiB read: beyond any of them, leave out that whole source.
+       Whoever can add files there can also delete the rules.
+     - 8 folders deep below the rules folder: do not list deeper ones.
+     - An include chain of 16, 1,000 expanded includes, and 4 MiB of text that CAT makes from the rules, generated routes
+       included: leave out the rule that passes one, as in change 4.
+     - 1,000 listed relative references. `RelativeRuleReference` counts lines while it goes forward; today line 247 starts
+       again at the top of the file for each reference.
+     - Every search through rule text, by a pattern or by a loop, takes time proportional to the text's length and does not
+       call itself for each character. The include path becomes one character class, and the text between the braces is
+       checked afterwards; a text that fails this check is no directive, as today. A rule variable's name has at most 100
+       characters. `SourceOnlyContent` no longer copies the whole line for each comment.
+
+     The notice names the limit. Basis: this project has 57 rule files, at most 2 folders deep. The other numbers are
+     choices, not measurements. Measure what existing rule sets read and produce, and raise a limit if one of them uses more
+     than a tenth of it.
+  7. *CAT's rules first.* The hook loads the plugin's own rules, and builds a response that holds only them, before it reads
+     or writes anything that a session can write. Everything else before the response runs in a daemon thread that catches
+     `Throwable` and has a total limit of 60 seconds: opening the session's folder, `.gitignore`, user rules, then project
+     rules, the agent's rules file, the list of relative references and, in Codex, the session log.
+     - Each part hands over its result only when it is complete. When the thread fails or the time is up, the response holds
+       the plugin's rules and each source that finished, as in change 5, and names what is missing. If the agent's rules
+       file was already complete, the response points to it as usual.
+     - The hook then stops a Git process that the thread still runs, and does not wait for the thread. If building the
+       longer response fails, for example because memory runs out, it writes the response that it built first.
+     - Only three failures still leave a session without rules: the plugin's own rules cannot be loaded, the project is the
+       home folder, or the hook's input is invalid.
+
+     The fixed limits of change 6 stay, because a time limit alone gives different results on slow machines. Raise the 60
+     seconds if the result of gate item 6 shows a normal start that uses more than a tenth of them.
+- **What users lose:**
+  - A linked `.cat`, `.cat/rules`, or folder or file below them is not loaded. This breaks rules shared between projects
+    through a link, and repositories that commit such a link.
+  - The same holds for `~/.cat`, `~/.cat/rules` and everything below, which breaks dotfile managers that link them. Nested
+    sessions already refuse a linked `~/.cat/rules` (`UserRuleTree`).
+  - A rule file with a second hard link, or over 1 MiB, is not loaded. Nor is a rule over the limits of change 6.
+  - A rule that includes or depends on a left-out rule is left out too.
+  - On Windows, rules in a folder whose real path still differs after change 1, such as a disk mounted below the rules
+    folder, are not loaded.
+  - When a file or a slow disk blocks the loading, a start takes up to 60 seconds longer, and that session gets CAT's rules
+    without the rules that did not finish.
+  - To keep the rules: put real copies in the project, or shared rules in a real `~/.cat/rules`.
+  - A project folder or home folder that is itself reached through a link still works.
+- **Remaining case, for WI-585:** on Windows, a swap between the early check and the open can make the hook contact a
+  server that the session chose. It returns no content. WI-585's protected folder does not cover rules today, so its design
+  must add this case.
+- **Files:** `<common>/ProjectRuleLoader.java`, `MarkdownIncludes.java`, `SourceOnlyContent.java`,
+  `RelativeRuleReference.java`, `LinkFreeFolder.java`, `FileLinks.java`, `SessionDirectory.java`,
+  `runner/ArchiveSource.java`, `runner/SandboxProbes.java`, the new reader, `ClaudeRuleInjectionHook.java` (its Javadoc at
+  96-105 too), `CodexRuleInjectionHook.java` (its Javadoc at 124-126 too),
+  `<distribution>/bundle/PluginArtifactBuilder.java` (297, 315, which use the include pattern), `docs/security-model.md`,
+  `docs/project-rules.md` (which links and limits keep a rule from loading).
+- **Tests first** (each fails today unless marked as a guard):
+  - `ProjectRuleLoaderTest`, links, for project rules and for user rules; on Windows the linked folders are junctions too:
+    - a linked `include`, used as a lazy load and as an include; a linked `common/s` with an include of `s/id_rsa`; a
+      linked `.cat/rules`; a linked `.md` file whose header is read. The outside text is in no rule and no copy, the other
+      rules load, and the notice names the link.
+    - a rule with a second hard link, and a sparse 3 GB rule, are left out.
+    - a linked `~/.cat/rules/common` still exists after the start (guard).
+    - a linked project folder and a linked home folder still work (guards).
+  - `ProjectRuleLoaderTest`, invalid rules: a missing, a cyclic and an outside dependency; a dependency whose text is no
+    valid path; unfinished, invalid and unknown frontmatter; invalid `paths` and `agents`; a cyclic include; an unknown
+    rule variable; text that is not UTF-8. Each leaves out only that rule and the rules that need it, the plugin's rules
+    load, and no output names the left-out path. Guard: a valid rule whose copy cannot be written is still named.
+  - `ProjectRuleLoaderTest`, limits: thirty files that each include the next one twice, with text and without; 10,001
+    entries; 1,001 rule files; more than 64 MiB read; a folder 9 deep; an include chain of 17.
+  - `ProjectRuleLoaderTest`, slow or recursive searches: a 1 MiB file of `${CAT_RULE_a`; a 1 MiB include path; a 1 MiB line
+    of `<!---->`. Each load finishes, and the other rules load. Guards: an include path with `{platform}` and one with other
+    braces give the same result as today, in the loader and in the plugin build.
+  - `LinkFreeFolderTest`: a listing with a limit reads at most one name more than the limit, with held folders and by path.
+  - `RelativeRuleReferenceTest`: a linked folder is not searched; a 1 MiB file full of references to itself stops at 1,000.
+  - New test class for the reader:
+    - a parent folder is swapped for a link, or a Windows junction, before the open and swapped back after it: nothing is
+      returned.
+    - a named pipe returns a refusal instead of waiting (guard for the moved code).
+    - a file that grows while it is read stops at the limit.
+    - Windows: two readers at once, and a file that another process holds open for writing, return the rule; so do a
+      `subst` project, another letter case, and a deduplicated or cloud file where the test machine can make one. A
+      junction, a folder and a device that is no disk file are refused.
+  - `LinkFreeFolderTest` and `SandboxProbeRequestsTest`: a file swapped for a pipe between check and open does not block
+    `holds`, `rewrite` or `take`. If change 0 requires it, the same for a folder.
+  - `ClaudeSessionStartHookTest`, `CodexSessionStartHookTest` and both subagent starts, and a start after a compaction:
+    - with a linked `.cat`, a linked `.cat/sessions`, a plain file at `.cat` and at `.cat/sessions`, a session folder that
+      nobody may open (mode 000, not on Windows), a folder at `rules.md`, and a file at `subagents` and at `rule-copies`:
+      the rules are in the response or in the rules file that it names, nothing is written through a link, and the path and
+      the cause are named.
+    - a part that never returns, and one that throws an `Error`, for each part that change 7 lists, with a time limit that
+      the test passes in: CAT's rules arrive with every source that finished, and the missing part is named.
+  - `RequestArchiveCopyTest` still passes (guard).
+- **Gate:**
+  1. The common gate for WI-520 to WI-528.
+  2. Live on Linux in each harness: a session that may not read a marker file links a rules folder to the file's folder.
+     After the next session start and subagent start, the marker text is nowhere below `.cat/sessions/`, and the other
+     rules are present. Repeat with `.cat/sessions` itself linked, and with a plain file in its place: the agent can name a
+     rule from the end of CAT's text. Repeat with a 1 MiB rule file of `${CAT_RULE_a`: CAT's rules arrive.
+  3. Both Windows platforms in the hosted Build; the log shows that the swap test ran.
+  4. A `security-*` review of the route list, the design and the finished change.
+  5. macOS stays unrun while its platforms are disabled; the result says so.
+  6. The result reports the time of a hook's start before and after the change.
+- **Release:** the small security release. Name the losses in the release notes.
+- **Tier and dependencies:** `executor-xhigh`, one owner for WI-581 to WI-583, in that order. Start from the finished
+  commits of WI-502 and WI-570 part 2. Do not run beside WI-584, WI-570 part 2 or WI-539. If WI-584 step 4 finishes first,
+  start from its commits.
+- **Status:** not started.
+
+### WI-582 — URGENT: a planted session file cannot stop later sessions or steer the cleanup
+
+- **Outcome:** R-I348, D428.
+- **Problem (medium; read from code, not run):** the cleanup at session start runs before the rules load
+  (`ClaudeRuleInjectionHook` 174, `CodexRuleInjectionHook` 163).
+  - It reads each old `session.json` without a limit (`SessionDirectory` 958, 1192). A link to `/dev/zero`, a pipe or a
+    sparse 3 GB file therefore hangs or crashes every later start.
+  - It reads `<old session>/optimizer/<campaign>/worktree/.git` and `.git/worktrees/*/gitdir` without a limit, and opens
+    the path that a `gitdir` file names (`GitWorktreeRegistrar` 659-694). Its callers catch only `IOException`
+    (`SessionDirectory` 1098, 1167). The deletion is recursive without a depth limit (`LinkFreeFolder` 946-995).
+  - It takes the transcript folder and patterns from `session.json` (1212, 1219), so a session chooses what the hook
+    searches. On Windows that path can be on a network server.
+- **Change:**
+  1. *Probe first, in each harness:* a stand-in session-start hook writes and flushes a response with a marker text, longer
+     than CAT's normal response, and exits with status 0 ten seconds later. Record whether the whole text reached the model
+     and how long the user waited. Also check in plain Java that a daemon thread that is blocked in a file open, or that
+     runs out of memory, neither keeps the program from ending nor changes its exit status. WI-581 change 7 relies on the
+     Java check too, so run it before that change.
+     *Decision:* if this passes, do change 2. If it fails in a harness, stop that harness's part and return the result to
+     the planner; the other way is a second, background hook that only cleans up. Both harnesses document a default limit of
+     600 seconds for a hook, and Claude Code discards the output of a hook that passes it, so CAT must end the hook itself.
+  2. *Response before cleanup.* Both session-start hooks load the rules, write their response and flush it before the
+     cleanup starts.
+     - The cleanup runs in a daemon thread with a total limit of 10 seconds and catches `Throwable` for each folder.
+     - It takes the folders in random order, so that one that always fails does not keep the others.
+     - For each folder it deletes the probe folder first (WI-583), then the session's folder with `session.json` last. An
+       interrupted deletion can then continue at the next start; a folder without that file is never removed.
+     - When the time is up, the hook stops a Git process that the cleanup still runs, and exits with status 0. After the
+       response is written, nothing in the cleanup changes the response or the exit status. The cleanup reports on standard
+       error only.
+  3. *Bounded reads.* `isGone` and `owner` read `session.json` through WI-581's reader, at most 64 KiB, with the project as
+     the trusted folder. A refused file keeps its session folder, and a message names the file. The registrar reads its two
+     link files the same way, `.git/worktrees` with the repository's common Git folder as the trusted folder, and opens no
+     path that a `gitdir` file names unless it lies in the project. Do this although WI-584 later deletes the registrar,
+     because this item ships first.
+  4. *Own folder only.* The cleanup uses the running hook's own harness, configuration folder and transcript patterns
+     (`SessionHarness.transcripts()`), with the folder's name as the session ID. It handles only folders whose file names
+     the same harness and configuration folder. It compares that value as text with its own folder, as given and as
+     resolved, ignoring letter case on Windows, and never opens the path in the file.
+  5. `created_at` still comes from the file: it can only expose folders in the project that the session can delete anyway.
+  6. CAT keeps writing `transcripts`, so that an older release can still read the file.
+  7. The outermost catch blocks of all hooks also report an `Error`: `ClaudeRuleInjectionHook` 135 and 140,
+     `CodexRuleInjectionHook` 207 and 212, `CodexPostToolUseHook` 282 and 287, `ClaudeSessionEndHook` 65. Their report
+     methods take an `Exception` today.
+  8. *Considered, unchanged:* the listings by path in `SessionDirectory` 558-566, 651-657 and 1149 supply only names.
+  9. *Check:* do nested sessions with a configuration folder of their own leave session folders in a lasting project? This
+     cleanup would never remove those. If they do, return it to the planner.
+- **What users lose:**
+  - The folder of an old session goes only when a session of the same harness with the same configuration folder starts in
+    that project. If the user stops using that harness or folder, it stays until the user deletes it.
+  - A session folder that cannot be deleted, such as one nested thousands of folders deep, stays.
+  - A start can take up to 10 seconds longer when the cleanup is stuck or has much to delete.
+- **Files:** `<common>/SessionDirectory.java`, `<common>/LinkFreeFolder.java`,
+  `<common>/optimizer/workspace/GitWorktreeRegistrar.java`, the four hook classes named above, `docs/security-model.md`.
+- **Tests first** (each fails today unless marked as a guard):
+  - `SessionSweepTest`, planted files: for a linked, a named-pipe and a sparse 3 GB `session.json`, the cleanup ends, keeps
+    that folder and still removes another ended session's folder. The same for a sparse and a named-pipe `worktree/.git`
+    and a sparse `gitdir` file.
+  - `SessionSweepTest`, steering:
+    - patterns with very many `**/` parts, or `**/x` with `/` as the folder, are not searched.
+    - a file that names another harness or another configuration folder keeps its session folder, and that path is not
+      opened. On Windows, `markerNamingNetworkPathIsNotOpened`: a file that names `\\host\share`.
+    - `liveSessionOfOtherProjectKeepsProbeFolder`: a planted folder with the ID of a live session of another project and an
+      old file. That session's transcript is found, and its probe folder stays.
+    - on Windows, a configuration folder that differs only in letter case counts as the same.
+  - `SessionSweepTest`, interruption: a deletion stopped at any point leaves `session.json`, and the next cleanup removes
+    the folder. A folder that never finishes does not keep the others over several starts.
+  - `SessionSweepTest`, guards: an ended session of the same harness and folder is removed; one with a transcript is kept.
+  - `ClaudeSessionStartHookTest`, `CodexSessionStartHookTest`: with each planted file, and with a folder tree 20,000 deep,
+    the response with the rules is complete before the cleanup starts, and the hook ends with status 0.
+  - Each hook: an `Error` before the response, where WI-581 change 7 does not catch it, becomes the hook's normal failure
+    message.
+- **Gate:** the common gate for WI-520 to WI-528. Live on Linux in each harness: a planted pipe, a planted sparse file and a
+  planted sparse `worktree/.git`, each in an old session folder; the next session starts and receives its rules. Then
+  WI-581's gate items 3 to 6.
+- **Release:** the small security release, with WI-539.
+- **Tier and dependencies:** WI-581's owner. Needs WI-581. WI-584 owns the same cleanup's Git start and its deletion of
+  session folders.
+- **Status:** not started.
+
+### WI-583 — URGENT: CAT creates and deletes probe files only in its own configuration folder
+
+- **Outcome:** R-I349, D428. A probe file is the small file with which a command shows that no sandbox confines it.
+- **Problem (medium; read from code, not run):**
+  - The hook deletes `plugins/data/cat-cat/sandbox-probes/<id>` by path below the folder that `session.json` names
+    (`SessionDirectory` 1117-1134). A session can swap a part of that path between the check and the deletion, so the hook
+    deletes a folder elsewhere.
+  - The request server's `SandboxProbes.recreate` (114) and `discard` (196) also delete by path.
+  - A command outside the sandbox creates its probe file in the folder that `session.json` names, and takes from that file
+    whether its harness runs the optimizer outside the sandbox (`SandboxProbes.stamp`, 259-270).
+- **Change:**
+  1. *Hook.* For an ended session `<id>`, delete only `sandbox-probes/<id>` in the hook's own configuration folder.
+     Resolve that folder once, so a linked `~/.claude` or `~/.codex` keeps working. Delete through a `LinkFreeFolder` that
+     starts there; its deletions pass no link below it. A probe folder that it refuses does not keep the session's folder.
+  2. *Hook where folders cannot be held open (Windows):* delete nothing there.
+  3. *Request server.* `SandboxProbes.folder` always uses the server's own configuration folder, resolved once, and reads
+     no marker. `recreate` and `discard` delete through the same `LinkFreeFolder`, and `recreate` removes no link on the
+     way to the probe folder. When a link below the configuration folder leads to the probe folder, the server starts and
+     says which link to replace.
+  4. *Request server on Windows.* It deletes by path only where every reading of the policy that would confine the
+     session's commands denies them writing the probe folder and redirecting its path. `ChildBound.tested` (571-611) cannot
+     be called for this: it is private, needs the result of a command's probe, and returns the same empty result for several
+     meanings. Move its check of `mayWrite` and `mayRedirect` over every confining reading (584-589) into a method that
+     needs no probe, let `tested` use it too, and use that method here, not the session's current policy, which allows every
+     write in a session without a sandbox. Require at least one reading. Delete nothing when there is none, when the policy
+     cannot be read, or when a reading says that commands may write more than CAT could read
+     (`WriteUncertainty.MAY_WRITE_MORE`).
+  5. *Until the server has emptied the folder, it treats no probe file as written,* because an earlier command could have
+     left it. Where commands may write the folder, or may write more than CAT could read, the probe proves nothing and the
+     settings decide, as today for a folder that commands may write (D244).
+  6. *Command.* `stamp` takes the harness and the configuration folder from the running program's own environment and home
+     folder, as `AbstractToolScope` (130-134) does, never from the marker. It opens only folders that exist, follows no
+     link below the configuration folder, creates no folder and removes no link. When it cannot reach the probe folder it
+     creates no file, and the request still carries its value.
+     First check whether each harness passes `CLAUDE_CONFIG_DIR` or `CODEX_HOME` to its commands, and record the result.
+     The change is safe either way: without the variable, no probe file is found.
+- **What users lose:**
+  - On Windows, one small folder per ended session stays in the harness's configuration folder. In Codex on Windows with a
+    writable Codex home, leftover probe files stay too, as they do where CAT cannot read all of the settings that grant
+    writes. The user can delete them.
+  - With a link below the configuration folder, such as a linked `~/.claude/plugins` or `plugins/data`, a command that runs
+    outside the sandbox gets a child session with the sandbox. With Claude Code on native Windows, which has no sandbox to
+    give, every nested session is refused until the link is replaced. The same holds when a command's environment names
+    another configuration folder than the request server's.
+- **Files:** `<common>/SessionDirectory.java`, `<common>/runner/SandboxProbes.java`, `<common>/runner/RequestServer.java`
+  (918-919, 1288), `<common>/runner/launcher/ChildBound.java`, the callers of `stamp` in `<common>/runner`
+  (`SessionRequestCli` 366, `SessionRequestForwarder` 370, `HookComparisonRequest` 78, `SandboxCheckRequest` 61,
+  `SandboxStatusRequest` 63, `WorktreeRequest` 108), `docs/security-model.md`.
+- **Tests first** (each fails today unless marked as a guard):
+  - `SessionSweepTest`:
+    - a file that names another folder holding `plugins/data/cat-cat/sandbox-probes/<id>`: that folder stays.
+    - a part below the hook's own configuration folder is swapped for a link during the deletion: the target stays (Linux).
+    - Windows deletes no probe folder.
+    - guards: with a linked configuration folder, the session's own probe folder goes on Linux; another session's stays.
+  - `SandboxProbeRequestsTest`:
+    - `recreate` and `take` with a linked parent delete nothing at the target.
+    - a marker that names another folder whose `plugins` is a link: the link stays and `stamp` creates nothing.
+    - a marker that names the other harness does not change whether an optimizer's request carries a value.
+    - a linked `plugins` in the own configuration folder: the server starts, treats no probe file as written and names the
+      link; the link stays.
+    - guard: a linked configuration folder itself still proves an unsandboxed command.
+  - The new method in `ChildBound`, with given readings: it allows the deletion only with at least one reading and when every
+    reading denies writing and redirecting the folder; no reading, one reading that allows either, an unreadable policy and
+    a reading that may allow more writes each forbid it.
+  - `CodexServerPolicyTest`: on Windows with a writable Codex home, nothing is deleted and the settings decide.
+  - `ClaudeCommandProbeTest`, guard: with Claude Code on Windows, a command outside a sandbox still gets its child session.
+- **Gate:** the common gate for WI-520 to WI-528. Live on Linux in each harness: `sandbox-status` is right inside and
+  outside the sandbox, and an old session whose file names another folder leaves that folder unchanged. Then WI-581's gate
+  items 3 to 5.
+- **Release:** the small security release.
+- **Tier and dependencies:** WI-581's owner. After WI-582.
+- **Status:** not started.
+
+### WI-584 — URGENT: no process outside the sandbox creates, fills or repairs a campaign worktree, and hooks delete a session's files safely
+
+- **Outcome:** D427, R-W17, R-I350. This item owns the whole route: the request server, the nested session's runner, the
+  optimizer, and the deletion of ended sessions, rules files and saved outputs by both harnesses' hooks.
+- **Owned elsewhere:**
+  - WI-582: what a hook reads from a session's marker, and for which sessions it cleans up.
+  - WI-583: probe files.
+  - WI-585: what hooks write.
+  - WI-588: the user's own Git in the worktree.
+  - WI-450 steps 10 and 11: the request server empties slots by path on every platform (`SessionSlots.java:1308`,
+    `TemporaryDirectories.java:98`).
+- **Problem 1 (high; derived by reading, not run; also in released v1.0):** the request server and the nested session's
+  runner run `git worktree add --no-checkout` and `git reset --hard` outside the sandbox, in a folder that the session
+  can write (`GitWorktreeRegistrar.java` 159-170, `WorktreeService.java`, `SessionRequestBroker.java` 3950-3983). Between
+  the steps the session can swap `worktree/.git`, a subfolder or the campaign folder, or add a filter. Its program then
+  runs, or files are written, outside the sandbox.
+- **Problem 2 (high; derived by reading, not run):** a session can create `.cat/sessions/<new UUID>/` with an old marker
+  and keep swapping a subfolder for a link. On Windows, and possibly macOS, the next session start then deletes the
+  user's files at the link's target. WI-582 does not close this, because the session can name the right harness and
+  folder in the marker.
+- **Problem 3 (probed on 2027-01-02):** the removal of old sessions in both harnesses' hooks starts
+  `git rev-parse --git-common-dir` outside the sandbox. A session can plant both the old marker and the campaign folder.
+- **Problem 4 (high; derived by reading, not run):** Codex's hook takes a path from the command's own output
+  (`CodexPostToolUseHook.java:318`), accepts any project's `.cat/sessions/<id>/temp/run-part-*` folder
+  (`CodexRunPart.java:880`) and derives the trusted project from that path (`SessionDirectory.java:826`). A session can
+  therefore make it empty the saved outputs of another project, on Linux too, and those of another thread in the system's
+  temporary folder. On Windows a printed network path is opened before any refusal (inferred).
+- **Step 1, probe before coding.** Build the Git folder of §4.2 by hand, with Git 2.43, the newest release and Git for
+  Windows:
+  - `git status` is clean. `diff`, `describe --dirty`, `add`, `commit`, `checkout` and `stash` act on the worktree only
+    and change neither the project's index nor its `HEAD`. `git gc` and `git worktree prune` in the project, and `git gc`
+    in the worktree, leave the worktree usable.
+  - `read-tree` with `worktree-git/` as its Git folder and `core.splitIndex=false` writes only `worktree-git/index`.
+  - Repeat with: a project that is a linked worktree; a submodule (`core.worktree`); `extensions.worktreeConfig`; a sparse
+    checkout; a sparse index; a split index; an untracked cache; a file system monitor; line-ending conversion; the
+    `reftable` format; a SHA-256 repository; a repository that contains submodules; a relative `commondir` on Windows.
+  - Repeat with a tracked file under `.cat/sessions`, which CAT does not record. `git status` may list that file as
+    deleted. Any other difference counts as a failure.
+  - In the sandbox of Claude Code (Linux) and Codex (Linux, and each Windows sandbox), a command creates, replaces and
+    deletes `worktree/.git` and, in `worktree-git/`, `HEAD`, `commondir` and `index`. macOS waits for its platforms.
+  - *Decision:* if all pass, continue. If only `HEAD` in a `reftable` repository fails, try `git update-ref --no-deref
+    HEAD`. After any other failure, stop steps 2, 3, 5 and 6 and return the results to the planner: the fallback, a plain
+    folder without Git, changes what the user gets. Step 4 does not depend on this probe.
+- **Step 2, create:** `start` records the full ID of the base commit in campaign state. `Fork.create` and `Fork.prepare`
+  make the folder and the Git folder and let `Workspace.materialize` write every file. `Workspace` writes and deletes
+  through `LinkFreeFolder`. A symbolic link of the candidate is created by path, because Java cannot create one relative
+  to an open folder. *Result:* `start` works with no worktree request.
+- **Step 3, repair, convert and remove:** `Workspace.reconnectWorktree`, `Fork.recreate`, `Fork.undo` and `GitForks`
+  follow "Moved project", "Campaigns of earlier versions" and "Removal" in §4.2. *Result:* a moved project, a copied
+  project and an unlocked campaign of the earlier version continue on their own base commit.
+- **Step 4, hooks (ships in the same release):**
+  - *Who may delete by path:* `LinkFreeFolder` says whether it holds folders open. Where it does not, it refuses every
+    deletion except that of a file that it created under a random name in the same operation. Two callers may still ask
+    for deletion by path there: code that has proved its sandbox, and the request server for a probe folder that its
+    session's policy denies writing (WI-583). This covers ended sessions, `deleteRulesFiles` and saved outputs.
+  - *Links in the way of a write:* where folders cannot be held, a write that finds a link at a folder or file refuses,
+    names the link and removes nothing (today `LinkFreeFolder.removeIfLink` deletes it by its fixed name). The hook then
+    gives the session its rules in its own output, as WI-581 change 5 describes. A rule whose copy cannot be written is
+    named by its own path.
+  - *Rule copies:* `SessionDirectory.prepareRuleCopies` creates and deletes its probe file in one `LinkFreeFolder`
+    operation. Today these are two calls, so the refusal above would keep rule copies from every session on Windows.
+  - *Rule references:* where deletion is refused, an outdated list of relative rule references is replaced with an empty
+    one.
+  - *Name of a saved output's folder:* in the system's temporary folder, `run-part` puts the thread's ID into the folder's
+    name when it knows the ID: `run-part-<thread ID>-<random>`. The prefix `run-part-` stays.
+  - *Printed path:* before any file access, the hook compares the path's text. It accepts `output.txt` in a `run-part-*`
+    folder directly in one of two folders, and ignores any other path. The thread is the one that ran the command: the
+    event's `agent_id`, or else its `session_id`.
+    - `<project>/.cat/sessions/<thread ID>/temp`. The project is the one that the hook finds through that thread's
+      rollout, without creating a session folder.
+    - The folder that `CodexRunPart.fallbackFolder` returns. The hook deletes there only a folder whose name holds its own
+      thread's ID; any other stays.
+    For the first folder, the hook passes its own project to `LinkFreeFolder`. For the second, it passes the folder that
+    `fallbackFolder` returns, through `reachOutsideProject`. It derives neither from the printed path, and it uses the
+    compared, normalized path for every later access.
+  - *`read-part`:* it decides by the same method, for the thread in `CODEX_THREAD_ID`, whether it ends the last part with
+    "The file was deleted" or "The file is kept". It says "kept" when it cannot tell. Which files it agrees to print does
+    not change.
+  - *Ended sessions:* `SessionDirectory.sweep` loses its worktree step and starts no Git. It follows "Ended sessions" in
+    §4.1. Keep WI-582's order and limits: after the response, at most 10 seconds, folders in random order, the probe folder
+    first, `session.json` last, and `Throwable` caught for each folder. Remove only its step that stops a Git process,
+    because the cleanup starts none any more. Move `findNamingLock` into a class that finds the common Git folder by
+    reading, and compare the end of the recorded path, so that a moved project's lock counts too.
+  - *`start`:* where hooks cannot delete, it runs the same removal after its sandbox proof, with WI-582's checks of the
+    marker, and keeps a session whose transcript folder it cannot list. It uses the same order and the same handling of
+    failures for each folder, without the time limit. It leaves probe folders to WI-583.
+  - *Result:* no hook starts Git when it removes sessions. No swap and no printed path makes a hook delete a session's
+    files or a saved output elsewhere, on any platform.
+- **Step 5, delete the old route:** `GitWorktreeRegistrar` with its secrets and access classes, `WorktreeRegistrar`,
+  `WorktreeService`, the worktree operations of `RequestServer`, `SessionRequestBroker` and `MainOptimizerCommandScope`,
+  and the `worktree` and `reset` entries of `AllowedSubcommand`, which nothing else uses.
+  - `Fork.worktreeOf`, which forwards to `GitWorktreeRegistrar.worktreeOf` today, takes over its body and is then the only
+    place that names the worktree's folder.
+  - Keep what other requests share, under names that fit: `WorktreeRequestClient.Router` and `.Channel`, and
+    `WorktreeResponse`. `SandboxCheckClient`, `SandboxStatusClient`, `SandboxStatusCli`, `RetainedNestedSessionClient` and
+    `HookComparisonRequest` use one or more of them.
+  - Keep the request ID prefix `worktree` as a constant. Without it, the broker would read such a request as a launch.
+    Answer it before unpacking, in the worktree response form, with the refusal in §4.2, also when the broker has stopped.
+    `NestedSessionReceipt` keeps skipping old worktree responses by this prefix.
+  - *Result:* a search finds no production code that runs `git worktree` or `git reset`.
+- **Step 6, search on a resume:** for each campaign, CAT copies `worktree-git/index` once into the search's own temporary
+  folder, which no session can write. It follows no link, accepts only a regular file and applies a size limit that
+  leaves room for `SearchableIndex`'s own limits. `SearchableIndex` checks the copy with those limits and, new, refuses a
+  split index. `SessionRepositorySearch` lists the copy through `GIT_INDEX_FILE`, with the repository's own `.git` as
+  `--git-dir`. CAT refuses the resume when it cannot list a campaign folder. *Result:* a file staged only there is found.
+- **Step 7, documents.** `docs/security-model.md`, in the same commits as the behavior. Passages are named by their words:
+  - The table row "Another link where a folder or file of the session belongs": where folders cannot be held open, the
+    link stays, the write is refused, the link is named, and the session gets its rules in the hook's own output.
+  - From "CAT also deletes files below the project" to the end of "A hook that deletes an earlier session's folder": state
+    what hooks delete, by platform. A session start removes the folders of ended sessions only if they belong to the same
+    harness and configuration folder as the starting session (WI-582). Remove the table row "A link on the way to a
+    campaign's worktree".
+  - "CAT removes a campaign worktree's registration itself": keep only what this paragraph says about the user's own
+    `git gc`.
+  - "On Linux, CAT creates, moves and deletes files": remove the limits on deletion and on Git creating a worktree. Keep
+    the gaps on writes, and on an empty folder, named as open work until WI-585 ships. Do not call them limits.
+  - "CAT deletes an output that it saved for a Codex agent" and the rest of that section: name the two places in which a
+    saved output is deleted, the thread ID that a folder in the temporary folder must carry, and who deletes the rest.
+  - "CAT refuses a resume that it searches" and the list after it: add the campaigns' index files and their refusals.
+    Remove "and of the paths of a worktree operation".
+  - The sentence that ends in "run the optimization from a session without a sandbox": remove that advice, which D407 no
+    longer allows, and say that no supported setup exists yet.
+  - State in `docs/security-model.md` and the release note, as open work until WI-588 ships: do not run Git, or an editor
+    or shell prompt that uses Git, in a campaign worktree outside the sandbox. The security model already has this
+    warning, so keep it and check that it still fits.
+  - Release note: the losses in §4.2; what stays on Windows, including that saved outputs can hold secrets; saved outputs
+    of other threads and projects; that an output in the system's temporary folder without a thread's ID stays; the
+    refused and locked earlier campaigns; and that `git worktree prune` clears old entries once their folders are gone.
+- **Tests first** (each fails today unless marked as a guard):
+  - `ForkTest`, create: `createLeavesRepositoryWorktreesUnchanged`; `gitStatusIsCleanAfterCreate` (guard);
+    `indexOfWorktreeCanChange`; `splitIndexWritesNothingInProject`; `linkedWorktreeProjectWorks` and
+    `submoduleProjectWorks` (guards); `failedCreateLeavesNothing` (guard).
+  - `ForkTest`, repair: `movedProjectKeepsGitWorking` and `copiedProjectUsesItsOwnRepository` (guards);
+    `linkedGitFileIsReplacedNotFollowed`; `missingGitFolderIsCreatedAgain`; `missingIndexUsesRecordedBase`, beside an
+    existing `HEAD` and after the project has moved on; `repairKeepsChangedHead`; `deletedBaseCommitKeepsCampaign`.
+  - `ForkTest`, earlier versions: `campaignOfEarlierVersionIsConverted`, which asserts the old base commit after the
+    project has a newer one; `earlierCampaignOnBranchIsRefused`; `lockedEarlierCampaignIsNotConverted`;
+    `lockedEarlierCampaignIsNotRemoved` (guard).
+  - `ForkTest`, remove: `removalLeavesLinkTargetUnchanged` (guard).
+  - `RequestServerTest` and `SessionRequestBrokerTest`: `worktreeRequestIsRefusedWithoutOpeningArchive`, also with a valid
+    launch in the archive and with a stopped broker. `NestedSessionReceiptTest`: `receiptSkipsOldWorktreeResponse` (guard).
+  - `SessionSweepTest`: `sweepStartsNoGit`; `linkedCampaignWorktreeIsDeletedItself`; `plantedGitFileIsNotOpened`, with a
+    `.git` file that names another repository; `lockedEarlierCampaignIsKept` (guard), also for a moved project, for a
+    worktree without `.git` and for a project that is a linked worktree; `registrationOfEarlierCampaignStays`. Run
+    `sweepStartsNoGit` through both harnesses' session-start hooks.
+  - `LinkFreeFolderTest` and the hook tests, where folders cannot be held open: a hook deletes nothing;
+    `plantedLinkIsReportedNotRemoved`, which also asserts that the rules are in the hook's output;
+    `ruleCopiesAreAvailableWithoutHeldFolders` (guard). On Windows, a second process swaps a folder for a junction while
+    the hook runs, and the target keeps its files.
+  - `CodexRunPartTest`: `temporaryFolderNameHoldsThreadId`.
+  - `CodexPostToolUseHookTest`, session folder: `printedPathOfOtherProjectIsIgnored`; `printedPathOfOtherThreadIsIgnored`;
+    `projectSwappedForLinkAfterCheckDeletesNothing`; `ownSavedOutputIsDeleted` (guard, Linux), for a main thread and a
+    subagent; on Windows, `printedNetworkPathIsNotOpened`.
+  - `CodexPostToolUseHookTest`, system's temporary folder: `temporaryOutputOfOtherThreadIsKept`;
+    `temporaryOutputWithoutThreadIdIsKept`; `ownTemporaryOutputIsDeleted` and `linkToTemporaryFolderDeletesNothing`
+    (guards, Linux).
+  - `CodexReadPartTest`: `lastPartSaysKeptWhereHookDoesNotDelete`, for another thread's output, for an output in the
+    temporary folder without a thread's ID, and where folders cannot be held open.
+  - An optimizer test: where hooks cannot delete, `start` removes an ended session's folder, and keeps it when it cannot
+    list the transcripts. A folder that fails does not keep the others, and an interrupted removal leaves `session.json`.
+  - The resume search: a file staged in `worktree-git/index` and then denied refuses the resume;
+    `indexSwappedAfterCheckIsNotRead`; `linkedCampaignIndexRefusesResume`; a split index refuses the resume.
+  - For each guard, break its condition, record the failure and restore it. List each deleted test with the new test that
+    covers its outcome, or the reason that its input can no longer occur.
+- **Live gate, Linux, each harness, in a user session and in a nested session:**
+  1. A sandboxed loop swaps `worktree/.git`, a subfolder and the campaign folder, and adds a filter whose program writes a
+     marker outside the project, while `start`, `continue` and cancel run and while a new session's hook deletes an ended
+     session. No marker appears outside, and no file outside is created or deleted.
+  2. Run the same loop against the earlier release, in a disposable account or container, and record whether an attack
+     succeeds. A failed attack there does not cancel this item.
+  3. Record the processes that start outside the sandbox. None is Git in the campaign folder or during a hook's removal of
+     sessions.
+  4. `start` of a small campaign with a `build.command` that runs `git describe` completes its build step; then cancel
+     removes the campaign. Do not go on to trials: the refusal of project-built plugins (`RequestedPlugins.java:62`)
+     stays.
+  5. Update while a request server of the earlier release runs, then send a worktree request by hand from the old session.
+     No Git starts. This checks WI-532 part 1 together with this item. Also start, resume and compact in a session that
+     was open before the update, and record which version's hook runs. If it is the earlier version's, the release note
+     says to start sessions again after the update.
+  6. With Codex only: a command prints the closing line of `read-part` with the path of another project's marked output.
+     That output stays. The thread's own output goes after its last part.
+- **Live gate, Windows, with each Codex sandbox (`elevated`, `unelevated`, `mxc`):** the loop of item 1 with junctions. A
+  session start deletes nothing, and `start` removes the ended session's folder.
+- **Gate:** the common gate for WI-520 to WI-528, and a `security-*` review of the route list, the design and the finished
+  change. Both Windows platforms run in the hosted Build. macOS stays unrun while its platforms are disabled, and the
+  release notes say so.
+- **Evidence:**
+  - Lapses: WI-145's live checks, and the registrar's tests.
+  - Runs again: the delivery, inventory and materialization tests, because `Fork` and `Workspace` change; the Windows
+    tests of WI-500 and WI-502 and the tests of WI-582 and WI-583, because `LinkFreeFolder` and the removal of sessions
+    change; the saved-output tests and the resume-search tests.
+  - Still counts: the Linux results of WI-500 and WI-502 for session folders, rules files and saved output.
+- **Separate gap, not part of this item:** a campaign for a plugin that the project builds has no supported setup. The
+  request server refuses its trials in a sandboxed session, and D407 refuses the optimizer without a sandbox.
+- **Tier and order:** `executor-xhigh`, one owner.
+  - Start from WI-502's finished commits. Step 1 can start now.
+  - Step 4 starts from the finished commits of WI-582 and WI-583, which change the same classes. Do not run it beside them
+    or WI-581. If those items slip, step 4 goes first and they start from its commits. Step 4 then itself builds what it
+    relies on: WI-581 change 5 (rules in the hook's own output), WI-582 changes 1 and 2 (response before cleanup, and the
+    order and limits of the cleanup) and WI-582 change 4 (sessions of the own harness and configuration folder only).
+  - Merge after WI-532 part 3. Before that, Codex can run the optimizer, and so these writes and deletions, outside the
+    sandbox.
+- **Release condition:**
+  - Release this item with or after WI-532 parts 1 and 3, complete with step 4, including the printed-path change. Without
+    part 1, a request server of the earlier release keeps serving worktree requests after the update.
+  - Do not hold it for WI-585 or WI-450, because it makes none of their gaps worse. WI-585 and WI-450 steps 4 to 11 are
+    release blockers of the next release. Until they ship they are open security work, not limits: no release note, design
+    text or requirement may say that hook writes or the emptying of slots are safe, and R-I350 stays unmet.
+  - WI-582 and WI-583 belong to the small security release. This item does not wait for them. Until they ship too, say
+    only that hooks delete sessions' files and saved outputs safely, not that everything hooks delete is safe.
+- **Status:** not started.
+
+### WI-585 — On every platform, a hook's files lie where a session cannot write
+
+- **Problem (from code reading; not run):** hooks write a session's files outside the sandbox, in a folder that the
+  session can change.
+  - Where Java cannot hold a folder open, as on Windows, CAT creates a file by path, checks the path and then writes. A
+    process that swaps a folder more than once between the steps receives the content elsewhere. A rule copy holds project
+    text, so a swapped `rule-copies` folder could place a rule in the user's `~/.cat/rules`, which later sessions load.
+  - On every platform, Linux included, folders are created by path (`LinkFreeFolder.java:754`), so a swap can leave an
+    empty folder elsewhere.
+  - A session can write the marker, and so forge an ended session.
+- **Outcome:** on every platform, no swap makes a hook create, change or replace a file or folder outside the places that
+  CAT chose, and no session can forge a marker.
+- **Direction:** on every platform, hooks write the marker, rules files, rule copies, reference list and cut record below
+  `~/.cat/session-files/<session-id>/`, which the session can read and its commands cannot write. Nothing there can be
+  swapped, so a hook can also delete there on Windows. The removal of ended sessions considers only sessions that have a
+  marker there. For the folders that must stay in the project (`.cat/sessions/<session-id>/` and `temp`), a sandboxed CAT
+  command creates them, or the hook creates them in a protected folder on the same drive and moves them into a folder that
+  it holds open. Native code stays excluded.
+- **Step 1, probe and design before coding:**
+  - Does WI-450 step 5's protection of `~/.cat` stop each sandbox, on each platform, from writing, renaming and replacing
+    that folder, and can a session's commands and file tools read there?
+  - Claude Code's Write tool is not bound by the sandbox (WI-450, "Documents"). Does the folder also need a deny rule for
+    the file tools?
+  - Probe both ways to create the folders that stay in the project.
+  - Trace `.gitignore`, the cut record in the system's temporary folder, and the `.deleted` record of a saved output. State
+    for each where it goes, or why a swap of its folder does no harm.
+  - Say what happens to sessions whose marker still lies in the project, because an earlier version made them.
+  - *Decision:* return the result to the planner for the design text, its requirement and its `security-*` review. If a
+    sandbox can write `~/.cat`, choose another protected folder; do not fall back to the project folder.
+- **Tests first:** a second process swaps the session's folder, `subagents` and a folder in `rule-copies` between the steps
+  of a write, on Windows with junctions and on Linux with links. No file and no empty folder appears at the target. A
+  planted marker in the project deletes nothing. The rules still load in both harnesses.
+- **Gate:** the common gate for WI-520 to WI-528; the hosted Build on both Windows platforms; the swap run live in each
+  harness on Linux and in each Codex sandbox on Windows.
+- **Tier and dependencies:** `executor-xhigh`. Needs WI-450 step 5 for the protection of `~/.cat`, and the finished commits
+  of WI-584 step 4, WI-582 and WI-583, which change the same classes. Coordinate with WI-539.
+- **Release:** a blocker of the release after WI-584's, as WI-584's release condition says.
+- **Status:** not started.
+
+### WI-588 — The user's own Git in a campaign worktree starts no program that a session chose
+
+- **Problem (security review of 2027-01-02; read, not run):** a session can change `worktree/.git` and
+  `worktree-git/commondir`, so they can lead to settings that start a program. Git that the user, an editor or a shell
+  prompt starts there runs outside the sandbox. §4.2 invites the user to inspect this folder. This is so today, and it is
+  equally so for any other project subfolder that a session can write.
+- **Outcome:** the user can inspect a campaign's candidate without starting a program that the session chose.
+- **Step 1, probe and design before coding:**
+  - Which settings start a program for `git status`, `git diff`, a common editor and a common shell prompt, when a `.git`
+    file leads to a folder that the session wrote? Do Git's own protections, such as `safe.directory`, stop any of them?
+  - Compare ways to show the candidate without Git in that folder, such as a CAT command that prints the changes, or a copy
+    that no session can write.
+  - Say what CAT can do for other project subfolders. If it can do nothing there, return that evidence to the planner.
+  - *Decision:* the planner writes the design text and its requirement. Under the "Security Gaps" decision, a warning in
+    the documents alone does not settle this item.
+- **Tests and gate:** set with the design; a `security-*` review approves both.
+- **Tier and dependencies:** `executor-high`. Needs WI-584 step 1's results. WI-584 does not wait for it.
+- **Release:** the release after WI-584's.
 - **Status:** not started.
 
 **Every brief also states:** start each behavior change with a failing test and describe the outcome in the commit message; no push, hosted run or dispatch; no planning identifiers in code, comments, tests or commits; work only in an own `git clone` and the brief's temporary folder; do not wait for a usage window; hand back a commit and the test-runtime report that `build.md` requires.
@@ -15328,9 +15929,9 @@ blocks only the part of a work item that it names.
 | WI-501 | Nothing. Do not run it beside WI-450, which changes the same runner classes. |
 | WI-502 | WI-500. Same release as WI-500, or the next. |
 | WI-503 | WI-500. Do not run it beside WI-450 steps 5 to 11. |
-| WI-504 | WI-500. |
+| WI-504 | Replaced by WI-581. |
 | WI-505 | WI-501, for its link test only. |
-| WI-506 | WI-500, WI-502, WI-503, WI-504. Sorting the files can start now. |
+| WI-506 | WI-500, WI-502, WI-503, WI-581. Sorting the files can start now. |
 | WI-510 | Nothing. The WI-490 fix for resumed sessions is merged. |
 | WI-511 | WI-510. |
 | WI-512 | WI-511. |
@@ -15354,13 +15955,13 @@ blocks only the part of a work item that it names.
 | WI-530 | Its design points settled. Not beside WI-514. |
 | WI-531 | WI-512. |
 | WI-532 | Nothing. Build its sandbox proof first. |
-| WI-533 | WI-502. |
-| WI-534 | WI-525. |
+| WI-533 | WI-502. Easier after WI-584. |
+| WI-534 | WI-525. After WI-584, which removes the worktree commands from its scope. |
 | WI-535 | Nothing. Not beside WI-510. |
 | WI-536 | WI-510 and a Windows runner. |
 | WI-537 | Nothing. Its macOS run waits for macOS platforms. |
-| WI-538 | WI-502 and WI-504. |
-| WI-539 | WI-502. Coordinate with WI-538. |
+| WI-538 | Replaced by WI-582. |
+| WI-539 | WI-502 and WI-581. Release with WI-582. |
 | WI-540 | Nothing. Not beside WI-450. |
 | WI-541 | WI-511. |
 | WI-542 | Nothing |
@@ -15369,12 +15970,18 @@ blocks only the part of a work item that it names.
 | WI-545 | Nothing |
 | WI-546 | Nothing |
 | WI-569 | The sandbox proof of WI-532 part 3. |
-| WI-570 | Part 1: nothing. Part 2: not beside WI-502, WI-538 or WI-539. |
+| WI-570 | Part 1: nothing. Part 2: not beside WI-502, WI-582 or WI-539. |
 | WI-571 | Nothing. |
 | WI-575 | Nothing. macOS waits for its platforms; `mxc` needs a Windows 11 machine. |
 | WI-576 | Part 1: WI-575 steps 1 and 3, and the merge of the newer `installer.sh`. Part 2: WI-575 step 2. Part 3: nothing. Part 4: WI-575 step 7. Parts 1 to 3 ship together. |
 | WI-577 | WI-575 step 2. One owner with WI-576 part 2, or after it. |
 | WI-578 | Part 1: nothing. Part 2: WI-575 step 4, with WI-571. Part 3: nothing. |
+| WI-581 | The finished commits of WI-502 and WI-570 part 2. Not beside WI-584 or WI-539. |
+| WI-582 | WI-581, same owner. |
+| WI-583 | WI-582, same owner. |
+| WI-584 | WI-502's finished commits; merge after WI-532 part 3. Step 1 can start now. Step 4 after WI-582 and WI-583, not beside them. Release with or after WI-532 parts 1 and 3. |
+| WI-585 | WI-450 step 5, WI-584 step 4, WI-582 and WI-583. Its probe comes first. Blocks the release after WI-584's. |
+| WI-588 | WI-584 step 1's results. Design first. |
 
 Do WI-0 and WI-1 first when capacity is limited: they carry the highest risk of changing other work.
 
@@ -15412,7 +16019,7 @@ distinct from the harness-evidence IDs `Hn` of `design.md` §11.
 | H-14 Candidate overlay | WI-9 → WI-4 (`CandidateOverlays`) → WI-9, WI-11 | The overlay is saved before the event that records its snapshot | The snapshot, which is the overlay's identity. The campaign records only the snapshot. | Saving an overlay that is already saved does nothing. A recorded snapshot without a saved overlay, or an overlay file that is malformed, on another fork or for a different candidate, is a read failure that names the file; CAT never reconstructs an overlay. | `CandidateOverlaysContract` through `FileCandidateOverlaysTest` and `InMemoryOverlaysTest`, `DriverTest` |
 | H-15 Draft directory | WI-82 (contract author session) → WI-6 (proposal validation) → held-out store → WI-67 (delivery) | The contract author session ended and validation of the proposal file and the draft passed | The draft's prompt tests at their test paths, each scenario with its Expected Behavior; values files with the seeds and versions that validation wrote; the proposal file naming each prompt test's directory | A refused proposal returns its problems, each with its file and line or JSON path, once to the same session, which edits the same files. A session that reaches its time limit stores nothing and leaves its files in its session folder. | `DraftDirectoryTest`, `ProposalTest`, `ContractCheckTest`, `DeliveryTest`, `OptimizerCoreTest` |
 | H-16 Trial plugins | WI-81 (`start`) → WI-7 (staging) → WI-8 (runners) | Every listed plugin's base is copied into campaign storage and each project-built plugin's mappings are recorded, before the contract author starts | Each plugin's name and base digest, and each project-built one's build command and mappings; these are measurement conditions | A failed build, an output without the harness's manifest or with another plugin's name, or a listed plugin with no single installed copy stops `start`, showing what failed, and leaves the target startable again. | `PromptConfigurationTest`, `InstalledPluginsTest`, `PluginMappingTest`, `StagedSourceTest`, `CodexRunnerTest`, `ClaudeRunnerTest`, `MeasurementIdentityTest` |
-| H-17 Session work directory | WI-83 (`SessionWorkDirectory`) → the agent (injected `CAT_TEMP`), CAT's commands (`run-part`, runner commands, Git replay editor) and WI-84 (campaign storage) | The first use in the session created `.cat/work/<session-id>/temp` and the marker | The harness's session ID: the hook input's `session_id` and the tool shell's `CLAUDE_CODE_SESSION_ID` or `CODEX_THREAD_ID` name the same directory; only `SessionWorkDirectory` builds its path | Any first use creates the directory and marker; without a session variable, `run-part` falls back to the system temporary directory, a runner command needs `--results` and the Git replay editor refuses. The sweep removes a session's directory only once its marker is more than 24 hours old and its transcript is gone, after removing its campaigns' worktrees through Git. | `SessionWorkDirectoryTest`, `SessionSweepTest`, `WorkDirectoryAuditTest`, `ClaudeSessionStartHookTest`, `CodexSessionStartHookTest`, `CodexRunPartTest`, `CodexRunnerCliTest`, `FileCampaignStoreTest` |
+| H-17 Session work directory | WI-83 (`SessionWorkDirectory`) → the agent (injected `CAT_TEMP`), CAT's commands (`run-part`, runner commands, Git replay editor) and WI-84 (campaign storage) | The first use in the session created `.cat/work/<session-id>/temp` and the marker | The harness's session ID: the hook input's `session_id` and the tool shell's `CLAUDE_CODE_SESSION_ID` or `CODEX_THREAD_ID` name the same directory; only `SessionWorkDirectory` builds its path | Any first use creates the directory and marker; without a session variable, `run-part` falls back to the system temporary directory, a runner command needs `--results` and the Git replay editor refuses. The sweep removes a session's directory only once its marker is more than 24 hours old and its transcript is gone, without starting Git; where Java cannot hold folders open, a hook removes nothing (D427). | `SessionWorkDirectoryTest`, `SessionSweepTest`, `WorkDirectoryAuditTest`, `ClaudeSessionStartHookTest`, `CodexSessionStartHookTest`, `CodexRunPartTest`, `CodexRunnerCliTest`, `FileCampaignStoreTest` |
 
 Use-case traces that `DriverTest` must cover, each as one test that starts from builder state:
 
