@@ -193,6 +193,11 @@ public final class GitWorkTrees
 	/**
 	 * Adds a linked work tree at the commit that a work tree's {@code HEAD} names, as an agent does when it gives a
 	 * child agent a worktree of its own.
+	 * <p>
+	 * Git reads the system configuration, but no user configuration, while it checks out the files, so that they have the
+	 * form that the code under test expects when it reads the new work tree with that configuration. For example, where
+	 * the system configuration of Git for Windows turns {@code core.symlinks} on, a link checked out without it is a
+	 * plain file, which the code under test reads as a change.
 	 *
 	 * @param workTree the work tree whose repository holds the commit
 	 * @param linked   the new work tree's directory, which must not exist
@@ -201,7 +206,8 @@ public final class GitWorkTrees
 	 */
 	public static Path addLinkedWorkTree(Path workTree, Path linked) throws IOException
 	{
-		inTestRepository(workTree).run("worktree", "add", "--quiet", "--detach", linked.toString());
+		Git git = Git.inCatRepository(workTree, Map.of(), CodeLoadingVariables::start);
+		git.run("worktree", "add", "--quiet", "--detach", linked.toString());
 		return linked;
 	}
 
