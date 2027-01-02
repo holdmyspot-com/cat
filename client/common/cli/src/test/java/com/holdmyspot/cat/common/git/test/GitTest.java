@@ -1011,6 +1011,16 @@ public final class GitTest
 				{new String[]{"-c", "core.commitGraph=true", "rev-parse", "HEAD"}},
 				// "hash-object" takes no Git folder besides ".git"
 				{new String[]{"--git-dir=other", "hash-object", "--no-filters", "--", "file"}},
+				// Neither do "cat-file" and "ls-tree"
+				{new String[]{"--git-dir=other", "cat-file", "--batch-all-objects",
+					"--batch-check=%(objecttype) %(objectname)"}},
+				{new String[]{"--git-dir=other", "ls-tree", "-r", "-z", "HEAD"}},
+				// The only work tree that CAT names is the folder that Git runs in
+				{new String[]{"--work-tree=other", "ls-files", "-z"}},
+				// Each is a word that CAT passes before other subcommands, not before this one
+				{new String[]{"--no-replace-objects", "hash-object", "--no-filters", "--", "file"}},
+				{new String[]{"--no-replace-objects", "status"}},
+				{new String[]{"-c", "index.threads=false", "rev-list", "--quiet", "--all"}},
 				// Git runs programs after a commit, such as the merge drivers that apply an autostash
 				{new String[]{"commit", "--quiet", "--allow-empty", "--message", "committed"}},
 				{new String[]{"commit", "--all", "--allow-empty"}},
@@ -1309,7 +1319,20 @@ public final class GitTest
 				{new String[]{"worktree", "prune", "--quiet"}},
 				{new String[]{"worktree", "list"}},
 				// CAT passes "--quiet" to a checkout itself
-				{new String[]{"checkout", "--quiet", "HEAD"}}
+				{new String[]{"checkout", "--quiet", "HEAD"}},
+				// Each starts a filter or a text converter that the repository names
+				{new String[]{"cat-file", "--filters", "HEAD:file"}},
+				{new String[]{"cat-file", "--textconv", "HEAD:file"}},
+				// Each can start a program that the repository names: the one that lists the refs of an alternate
+				// repository, or the one that checks the signature that a format shows
+				{new String[]{"rev-list", "--alternate-refs", "--all"}},
+				{new String[]{"rev-list", "--format=%GG", "HEAD"}},
+				// Writes an object, which CAT does not do
+				{new String[]{"hash-object", "-w", "--no-filters", "--", "file"}},
+				{new String[]{"ls-tree", "--name-only", "HEAD"}},
+				// The list of a file's setting names with a further word, and with two words in another order
+				{new String[]{"config", "--file", "file", "--no-includes", "--name-only", "--list", "-z", "user.name"}},
+				{new String[]{"config", "--file", "file", "--name-only", "--no-includes", "--list", "-z"}}
 			};
 	}
 
