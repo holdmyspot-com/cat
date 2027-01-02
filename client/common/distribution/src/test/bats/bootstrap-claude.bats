@@ -10,6 +10,7 @@
 bats_require_minimum_version 1.5.0
 
 load bootstrap-helpers
+load caller-path-helpers
 
 # The script's harness is fixed, so a shell that names Codex, or both harnesses, does not change it
 # Requirement: R-I72
@@ -150,4 +151,29 @@ SCRIPT
 			[ "$(printf '%s\n' "${output}" | comparable_environment)" = "${expected}" ]
 		done
 	done
+}
+
+@test "each Claude hook launcher runs no program from a folder of the caller's PATH and gives its program the caller's PATH" {
+	plugin="${TEST_ROOT}/cat plugin hooks"
+	install_plugin_hooks claude "${plugin}"
+	local program planted="${TEST_ROOT}/planted"
+	plant_programs "${planted}" sh env dirname cat
+	for program in session-start subagent-start session-end; do
+		printf '#!/bin/sh\nexec /usr/bin/env\n' > "${plugin}/bin/${program}"
+		chmod +x "${plugin}/bin/${program}"
+
+		assert_caller_path_only_passed_on "${planted}" 0 "${plugin}/hooks/${program}.sh"
+
+		# A shell that is given the script's name alone, without a folder, finds the plugin from the current directory
+		run sh -c 'cd "$1" && exec /bin/sh "$2.sh"' sh "${plugin}/hooks" "${program}" < /dev/null
+
+		[ "${status}" -eq 0 ]
+		printf '%s\n' "${output}" | grep -Fxq "CAT_INSTALL_DIR=${plugin}"
+	done
+
+	# When its program fails, the session-start hook launcher reads the entry command to give it to the user
+	printf '#!/bin/sh\n/usr/bin/env\nexit 3\n' > "${plugin}/bin/session-start"
+
+	assert_caller_path_only_passed_on "${planted}" 3 "${plugin}/hooks/session-start.sh"
+	[[ "${output}" == *"claude-installer.sh | sh"* ]]
 }

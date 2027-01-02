@@ -215,7 +215,7 @@ public final class PluginLaunchersTest
 				requireThat(Files.readString(windows.resolve(name)), name).doesNotContain("-Djava.io.tmpdir");
 				requireThat(Files.readString(linux.resolve(name)), name).contains("'' | /tmp | /tmp/)").
 					doesNotContain("getconf");
-				requireThat(Files.readString(macos.resolve(name)), name).contains("$(getconf DARWIN_USER_TEMP_DIR");
+				requireThat(Files.readString(macos.resolve(name)), name).contains("$(/usr/bin/getconf DARWIN_USER_TEMP_DIR");
 			}
 		}
 	}

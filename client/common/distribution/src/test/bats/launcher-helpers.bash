@@ -211,7 +211,7 @@ write_powershell_installer_launcher()
 # Writes a stub in place of getconf that reports the per-user temporary folder of macOS.
 #
 # Arguments:
-#   $1 - The folder that receives the stub, which a test puts first on PATH.
+#   $1 - The folder that receives the stub.
 #   $2 - The folder that the stub reports, or empty for a getconf that fails.
 #
 # Side effects:
@@ -289,7 +289,8 @@ assert_linux_temporary_folder_choice()
 }
 
 # Runs a launcher of a macOS plugin with each kind of TMPDIR, against a stub getconf, and asserts which temporary
-# folder java receives and when getconf runs.
+# folder java receives and when getconf runs. The launcher names getconf by its path, so this writes the stub's path in
+# its place in the launcher: the stub stands for /usr/bin/getconf.
 #
 # Arguments:
 #   $1... - The launcher and its arguments. The stub java that it starts prints each argument as one [argument] line.
@@ -301,11 +302,11 @@ assert_linux_temporary_folder_choice()
 #   Writes each TMPDIR before its run, so that a failure shows it.
 #
 # Side effects:
-#   Writes a stub getconf in a folder of TEST_ROOT.
+#   Writes a stub getconf in a folder of TEST_ROOT and changes the launcher to run it.
 #
 # Exit status:
-#   Returns a nonzero status when java receives another temporary folder than the expected one, or getconf runs without
-#   a TMPDIR value.
+#   Returns a nonzero status when the launcher does not name /usr/bin/getconf, java receives another temporary folder
+#   than the expected one, or getconf runs without a TMPDIR value.
 assert_macos_temporary_folder_choice()
 {
 	# The per-user temporary folder, in the form that macOS reports without its trailing slash
@@ -313,37 +314,41 @@ assert_macos_temporary_folder_choice()
 	# Folders other than the per-user one, among them /tmp, which is not Java's default on macOS, one inside the
 	# per-user folder and one whose name starts like it
 	local other_folders=(/tmp /tmp/ "${TEST_ROOT}/session temp" "${user_folder}/session" "${user_folder}emp")
-	local tools="${TEST_ROOT}/tools" folder reported
+	local tools="${TEST_ROOT}/tools" folder reported launcher
+
+	grep -Fq '$(/usr/bin/getconf ' "$1"
+	launcher="$(cat -- "$1" && printf x)"
+	printf '%s' "${launcher%x}" | sed "s|\$(/usr/bin/getconf |\$(\"${tools}/getconf\" |" > "$1"
 
 	# Java's default, as TMPDIR and as getconf's report, each with and without a trailing slash
 	for reported in "${user_folder}/" "${user_folder}"; do
 		write_stub_getconf "${tools}" "${reported}"
 		for folder in "${user_folder}/" "${user_folder}"; do
 			printf 'getconf reports %s, TMPDIR=%s\n' "${reported}" "${folder}"
-			run env PATH="${tools}:${PATH}" TMPDIR="${folder}" "$@"
+			run env TMPDIR="${folder}" "$@"
 			assert_java_temporary_folder ""
 		done
 	done
 
 	for folder in "${other_folders[@]}"; do
 		printf 'TMPDIR=%s\n' "${folder}"
-		run env PATH="${tools}:${PATH}" TMPDIR="${folder}" "$@"
+		run env TMPDIR="${folder}" "$@"
 		assert_java_temporary_folder "${folder}"
 	done
 
 	# Without a TMPDIR value there is nothing to compare, so getconf does not run
 	rm -f "${tools}/runs"
 	printf 'TMPDIR is empty\n'
-	run env PATH="${tools}:${PATH}" TMPDIR= "$@"
+	run env TMPDIR= "$@"
 	assert_java_temporary_folder ""
 	printf 'TMPDIR is unset\n'
-	run env -u TMPDIR PATH="${tools}:${PATH}" "$@"
+	run env -u TMPDIR "$@"
 	assert_java_temporary_folder ""
 	[ ! -e "${tools}/runs" ]
 
 	# A getconf that fails leaves Java's default unknown, so the launcher passes TMPDIR
 	write_stub_getconf "${tools}" ""
 	printf 'getconf fails, TMPDIR=%s/\n' "${user_folder}"
-	run env PATH="${tools}:${PATH}" TMPDIR="${user_folder}/" "$@"
+	run env TMPDIR="${user_folder}/" "$@"
 	assert_java_temporary_folder "${user_folder}/"
 }

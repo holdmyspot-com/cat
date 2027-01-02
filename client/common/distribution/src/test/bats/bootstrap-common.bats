@@ -11,6 +11,7 @@
 # scripts download, verify and run.
 
 load bootstrap-helpers
+load caller-path-helpers
 
 # Requirement: R-I72
 @test "entry script downloads only its harness's plugin archive from the release's download URL" {
@@ -27,6 +28,20 @@ load bootstrap-helpers
 		[ "$(cat "${URL_LOG}")" = "$(entry_url "${harness}")
 ${RELEASE_DOWNLOAD_URL}/$(plugin_name "${harness}").tar.gz" ]
 	done
+}
+
+@test "entry script runs no program from a folder of the caller's PATH and gives the installer the caller's PATH" {
+	create_fake_release
+	local planted="${TEST_ROOT}/planted"
+	local plugin="${TEST_ROOT}/release staging/$(plugin_name claude)"
+	plant_programs "${planted}" sh env uname mktemp mkdir curl awk sha256sum shasum tar gzip ls rm basename sed cygpath
+	# The installer writes the environment that it received
+	printf '#!/bin/sh\nexec /usr/bin/env\n' > "${plugin}/bin/installer"
+	pack_archive "${plugin}" "${FAKE_RELEASE_DIRECTORY}/$(plugin_name claude).tar.gz"
+	sha256_line "${FAKE_RELEASE_DIRECTORY}/$(plugin_name claude).tar.gz" > "${TEST_ROOT}/SHA256SUMS.txt"
+	publish_entry_scripts
+
+	assert_caller_path_only_passed_on "${planted}" 0 /bin/sh "${FAKE_RELEASE_DIRECTORY}/claude-installer.sh"
 }
 
 # Requirement: R-I72

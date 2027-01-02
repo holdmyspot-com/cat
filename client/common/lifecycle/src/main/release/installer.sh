@@ -1,4 +1,4 @@
-#!/usr/bin/env sh
+#!/bin/sh
 # Installs CAT for one harness, Claude Code or Codex: the release's plugin, with its Java runtime and installer, and the
 # agent permissions that later updates need, by running the install of the installer in the plugin that this release
 # publishes for the harness. Each release publishes one such script for each harness, named claude-installer.sh and
@@ -15,9 +15,17 @@
 # On Windows, claude-installer.sh installs Claude Code. The Codex plugin for Windows has only PowerShell launchers, so
 # codex-installer.sh refuses there and names the PowerShell entry script codex-installer.ps1 that installs it.
 #
+# The script runs its own programs, such as curl and tar, from /usr/bin and /bin, and on Windows also from Git's own
+# folders, never from another folder of the caller's PATH: a sandboxed agent session that can write such a folder could
+# plant a program of the same name there. The installer receives the caller's PATH, on which it finds the harness.
+#
 # To uninstall CAT, ask the agent to uninstall it: the agent gives you the installed plugin's installer uninstall
 # command, which you run in a terminal after ending every session of the harness.
 set -eu
+
+# The caller's PATH, as + followed by its value, or empty when the caller had none, which the installer receives
+cat_caller_path=${PATH+"+$PATH"}
+PATH=/usr/bin:/bin
 
 # The generator replaces these three values when it publishes the script with a release
 CAT_HARNESS='@CAT_HARNESS@'
@@ -230,6 +238,22 @@ cat_native_path()
 	esac
 }
 
+# Sets PATH back to the caller's PATH. When the caller had no PATH, the shell gave this script a default one that it
+# does not export, and a plain assignment keeps it unexported, so the programs that run later receive no PATH.
+#
+# Environment:
+#   cat_caller_path - The caller's PATH, as + followed by its value.
+#
+# Side effects:
+#   Replaces PATH, or unsets it when cat_caller_path is empty.
+cat_restore_caller_path()
+{
+	case "${cat_caller_path}" in
+		+*) PATH=${cat_caller_path#+} ;;
+		*) unset PATH ;;
+	esac
+}
+
 # Downloads, verifies and extracts this release's plugin for a harness, then runs the install of the plugin's installer
 # from the extracted archive. The installer prints its result to standard output.
 #
@@ -240,6 +264,7 @@ cat_native_path()
 #
 # Environment:
 #   CAT_WORK_DIRECTORY - The temporary directory that receives the archive and its extracted content.
+#   cat_caller_path - The caller's PATH, on which the installer finds the harness program.
 #
 # Exit status:
 #   Returns the exit status of the installer; exits nonzero when the download, its verification or the extraction
@@ -257,7 +282,11 @@ cat_run_install()
 		echo "CAT's $2 plugin ${CAT_RELEASE_TAG} has no installer for $1 at ${cat_launcher}." >&2
 		exit 1
 	fi
-	"${cat_launcher}" --home "$(cat_native_path "$1" "$3")" install --harness "$2"
+	# A subshell, so that this script keeps its own PATH for the commands that it runs after the installer
+	(
+		cat_restore_caller_path
+		exec "${cat_launcher}" --home "$(cat_native_path "$1" "$3")" install --harness "$2"
+	)
 }
 
 [ "$#" -eq 0 ] || cat_print_usage "$1"
@@ -266,6 +295,10 @@ cat_run_install()
 cat_harness_home "${CAT_HARNESS}"
 CAT_HARNESS_HOME="${CAT_HARNESS_VALUE:-${HOME:?HOME must be set}/${CAT_HARNESS_DEFAULT}}"
 CAT_PLATFORM="$(cat_detect_platform)"
+# Git for Windows keeps curl beside its other native programs, outside /usr/bin
+case "${CAT_PLATFORM}" in
+	windows-*) PATH="${PATH}:/mingw64/bin:/clangarm64/bin" ;;
+esac
 # A release made while the macOS builds are disabled has no macOS package, and naming that is clearer than a missing
 # asset
 case "${CAT_PLATFORM}" in

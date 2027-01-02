@@ -14,6 +14,7 @@ bats_require_minimum_version 1.5.0
 
 load bootstrap-helpers
 load launcher-helpers
+load caller-path-helpers
 
 # Writes a stub in place of a runtime's java, for a launcher to start.
 #
@@ -393,6 +394,24 @@ java_arguments()
 
 	[ "${status}" -eq 0 ]
 	[ "${output}" = "ran ${REAL_PLUGIN}/bin/runtime/bin/java" ]
+}
+
+@test "a launcher runs no program from a folder of the caller's PATH and gives its program the caller's PATH" {
+	local platform planted="${TEST_ROOT}/planted"
+	plant_programs "${planted}" sh env sed readlink dirname getconf
+	# A TMPDIR value makes the launcher of a macOS plugin run getconf
+	export TMPDIR="${TEST_ROOT}/session temp"
+
+	for platform in linux macos; do
+		create_echo_runtime_plugin "${platform}"
+		write_stub_java "${RUNTIME}" <<'SCRIPT'
+exec /usr/bin/env
+SCRIPT
+		# The launcher reads a symbolic link with a program of its own
+		ln -sf "${PLUGIN}/bin/plugin-info" "${TEST_ROOT}/linked launcher"
+
+		assert_caller_path_only_passed_on "${planted}" 0 "${TEST_ROOT}/linked launcher"
+	done
 }
 
 @test "a launcher refuses a runtime without an executable java" {

@@ -49,11 +49,15 @@ import java.util.Set;
  * another folder in {@code TMPDIR} and refuse them writes to the default. When {@code TMPDIR} names another folder
  * than the default, a POSIX launcher therefore passes it to Java as {@code -Djava.io.tmpdir}. It passes nothing when
  * {@code TMPDIR} is unset or empty, or names the default: {@code /tmp} or {@code /tmp/} on Linux, and the per-user
- * folder, with or without a trailing {@code /}, on macOS. A macOS launcher runs {@code getconf}, which it finds
- * through the caller's {@code PATH}, only when {@code TMPDIR} is not empty, and passes {@code TMPDIR} when
- * {@code getconf} fails. On Windows, Java already follows {@code TEMP} and {@code TMP}, and Git Bash gives the POSIX
- * launcher a {@code TMPDIR} such as {@code /c/Users/...} that Java does not understand, so no launcher of a Windows
- * plugin passes it.
+ * folder, with or without a trailing {@code /}, on macOS. A macOS launcher runs {@code /usr/bin/getconf}, only when
+ * {@code TMPDIR} is not empty, and passes {@code TMPDIR} when {@code getconf} fails. On Windows, Java already follows
+ * {@code TEMP} and {@code TMP}, and Git Bash gives the POSIX launcher a {@code TMPDIR} such as {@code /c/Users/...}
+ * that Java does not understand, so no launcher of a Windows plugin passes it.
+ * <p>
+ * A POSIX launcher runs its own programs, such as {@code env} and {@code readlink}, with {@code PATH} set to
+ * {@code /usr/bin:/bin}, because a sandboxed session that can write a folder of the caller's {@code PATH} could plant a
+ * program of the same name there, which would then run outside the sandbox. Java receives the caller's {@code PATH} as
+ * the caller had it, whether it was set, empty or unset.
  * <p>
  * Java names files and decodes its arguments in the character set of {@code LC_CTYPE}, which in the C locale cannot
  * name a file whose name is not ASCII. When the caller's {@code LC_CTYPE} is not UTF-8, a POSIX launcher therefore runs

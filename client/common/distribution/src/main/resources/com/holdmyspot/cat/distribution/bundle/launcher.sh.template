@@ -2,6 +2,11 @@
 # Starts @PROGRAM@ on the Java runtime in the plugin's bin/@RUNTIME@ folder.
 unset JAVA_TOOL_OPTIONS JDK_JAVA_OPTIONS _JAVA_OPTIONS CLASSPATH JLINK_VM_OPTIONS
 unset LD_PRELOAD LD_LIBRARY_PATH LD_AUDIT BASH_ENV ENV
+# The launcher runs its own programs, such as env and readlink, from the system's folders only, because a sandboxed
+# session that can write a folder of the caller's PATH could plant a program of the same name there, which would then
+# run outside the sandbox. Java receives the caller's PATH, on which it finds the programs that it starts
+cat_launcher_caller_path=${PATH+"+$PATH"}
+PATH=/usr/bin:/bin
 for cat_launcher_name in $(env | sed -n 's/=.*//p'); do
   case $cat_launcher_name in
     DYLD_*[!A-Za-z0-9_]*) ;;
@@ -41,6 +46,10 @@ if [ -f "$cat_launcher_bin/@CACHE@" ]; then
 fi
 cat_launcher_tmpdir=
 @TMPDIR@
+case $cat_launcher_caller_path in
+  +*) PATH=${cat_launcher_caller_path#+} ;;
+  *) unset PATH ;;
+esac
 @ARGUMENT_FILE_START@
 exec "$cat_launcher_java" ${cat_launcher_cache:+"$cat_launcher_cache"} \
   ${cat_launcher_tmpdir:+"$cat_launcher_tmpdir"} @LOG_OPTIONS@ @CACHE_LOG@@VM_OPTIONS@ --module-path "$cat_launcher_bin/@MODULES@" @ARGUMENTS@"$@"

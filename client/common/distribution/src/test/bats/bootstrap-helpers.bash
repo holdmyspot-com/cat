@@ -223,13 +223,26 @@ plugin_name()
 }
 
 # Writes the release's POSIX entry script of each harness into FAKE_RELEASE_DIRECTORY, filled with the digests in
-# TEST_ROOT/SHA256SUMS.txt as the release's generator does.
+# TEST_ROOT/SHA256SUMS.txt as the release's generator does. An entry script runs its programs from the system's
+# folders only, so a test cannot put a stub in place of one on the caller's PATH: FAKE_BIN stands for a system folder,
+# which this adds in front of the folders that each script searches.
+#
+# Environment:
+#   FAKE_BIN - The folder of the test's stubs, which each script reads when it runs.
+#
+# Exit status:
+#   Returns a nonzero status when a script has no line that sets the folders that it searches, because its tests would
+#   then run the real curl.
 publish_entry_scripts()
 {
-	local harness
+	local harness script
 	for harness in claude codex; do
+		script="${FAKE_RELEASE_DIRECTORY}/${harness}-installer.sh"
 		sh "${COMMON_RELEASE_DIRECTORY}/generate-installer.sh" "${COMMON_RELEASE_DIRECTORY}/installer.sh" "${harness}" v1.0 \
-			"${TEST_ROOT}/SHA256SUMS.txt" "${FAKE_RELEASE_DIRECTORY}/${harness}-installer.sh"
+			"${TEST_ROOT}/SHA256SUMS.txt" "${script}"
+		sed 's|^PATH=/usr/bin:/bin$|PATH="${FAKE_BIN}:/usr/bin:/bin"|' "${script}" > "${script}.tests"
+		mv "${script}.tests" "${script}"
+		grep -Fxq 'PATH="${FAKE_BIN}:/usr/bin:/bin"' "${script}"
 	done
 }
 

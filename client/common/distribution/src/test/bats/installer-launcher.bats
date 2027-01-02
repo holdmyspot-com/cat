@@ -8,6 +8,7 @@
 bats_require_minimum_version 1.5.0
 
 load launcher-helpers
+load caller-path-helpers
 
 # Creates a test-owned directory for a plugin.
 # Side effects: Creates TEST_ROOT, which Bats removes with the test's temporary folder, and its home directory.
@@ -127,6 +128,21 @@ printf "[%s]\n" "$@"'
 
 	[ "${status}" -eq 0 ]
 	[ "${output}" = "<${TEST_ROOT}/caller bin:/usr/bin:/bin><${HOME}>" ]
+}
+
+@test "the plugin's installer launcher runs no program from a folder of the caller's PATH" {
+	local platform planted="${TEST_ROOT}/planted"
+	plant_programs "${planted}" sh env readlink dirname getconf
+	# A TMPDIR value makes the installer launcher of a macOS plugin run getconf
+	export TMPDIR="${TEST_ROOT}/session temp"
+	mkdir "${TEST_ROOT}/links"
+
+	for platform in linux macos; do
+		create_plugin_installer 'exec /usr/bin/env' "${platform}"
+		ln -sf "${PLUGIN}/bin/installer" "${TEST_ROOT}/links/installer"
+
+		assert_caller_path_only_passed_on "${planted}" 0 "${TEST_ROOT}/links/installer" status
+	done
 }
 
 # Requirement: R-I65

@@ -106,7 +106,7 @@ public final class PluginInstallerTest
 			requireThat(Files.readString(linux.resolve("installer")), "linuxInstaller").contains("'' | /tmp | /tmp/)").
 				doesNotContain("getconf");
 			requireThat(Files.readString(macos.resolve("installer")), "macosInstaller").
-				contains("$(getconf DARWIN_USER_TEMP_DIR");
+				contains("$(/usr/bin/getconf DARWIN_USER_TEMP_DIR");
 		}
 	}
 }

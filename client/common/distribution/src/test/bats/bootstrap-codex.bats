@@ -13,6 +13,7 @@ bats_require_minimum_version 1.5.0
 
 load bootstrap-helpers
 load windows-helpers
+load caller-path-helpers
 
 # The script's harness is fixed, so a shell that names Claude Code, or both harnesses, does not change it
 # Requirement: R-I72
@@ -354,4 +355,21 @@ replace_codex_program()
 	[ "${status}" -eq 0 ]
 	[ "${output}" = "started" ]
 	[ -z "${stderr}" ]
+}
+
+@test "the Codex PostToolUse hook launcher runs no program from a folder of the caller's PATH and gives its program the caller's PATH" {
+	case "$(current_platform)" in
+		windows-*) skip "the Windows Codex plugin has only batch hook launchers" ;;
+	esac
+	plugin="${TEST_ROOT}/cat plugin hooks"
+	install_plugin_hooks codex "${plugin}"
+	local planted="${TEST_ROOT}/planted"
+	plant_programs "${planted}" sh env dirname cat
+	# The program reads its event and writes the environment that it received
+	printf '#!/bin/sh\n/bin/cat > /dev/null\nexec /usr/bin/env\n' > "${plugin}/bin/post-tool-use"
+	chmod +x "${plugin}/bin/post-tool-use"
+	# The launcher starts its program only for an event that names run-part or read-part
+	CALLER_INPUT="${PART_EVENT}"
+
+	assert_caller_path_only_passed_on "${planted}" 0 "${plugin}/hooks/post-tool-use.sh"
 }
