@@ -93,7 +93,7 @@ public final class GitWorktreeRegistrarTest
 			Path worktree = GitWorktreeRegistrar.worktreeOf(campaign);
 			GitWorktreeRegistrar registrar = new GitWorktreeRegistrar(Yielding.fileReplacer());
 			registrar.add(project, campaign);
-			new Git(project).run("worktree", "lock", worktree.toString());
+			GitWorkTrees.inTestRepository(project).run("worktree", "lock", worktree.toString());
 
 			boolean failed = false;
 			try
@@ -128,7 +128,7 @@ public final class GitWorktreeRegistrarTest
 			GitWorktreeRegistrar registrar = new GitWorktreeRegistrar(Yielding.fileReplacer());
 			registrar.add(project, campaign);
 			Path document = document(worktree);
-			new Git(project).run("worktree", "lock", worktree.toString());
+			GitWorkTrees.inTestRepository(project).run("worktree", "lock", worktree.toString());
 			Files.delete(worktree.resolve(".git"));
 
 			String refusal = removalRefusal(registrar, project, campaign);
@@ -179,7 +179,7 @@ public final class GitWorktreeRegistrarTest
 			GitWorktreeRegistrar registrar = new GitWorktreeRegistrar(Yielding.fileReplacer());
 			registrar.add(project, campaign);
 			Path document = document(worktree);
-			new Git(project).run("worktree", "lock", worktree.toString());
+			GitWorkTrees.inTestRepository(project).run("worktree", "lock", worktree.toString());
 			Files.delete(worktree.resolve(".git"));
 			Path unreadable = project.resolve(entry);
 			Set<PosixFilePermission> permissions = Files.getPosixFilePermissions(unreadable);
@@ -249,7 +249,7 @@ public final class GitWorktreeRegistrarTest
 			GitWorktreeRegistrar registrar = new GitWorktreeRegistrar(Yielding.fileReplacer());
 			registrar.add(project, campaign);
 			Path document = document(worktree);
-			new Git(project).run("worktree", "lock", worktree.toString());
+			GitWorkTrees.inTestRepository(project).run("worktree", "lock", worktree.toString());
 			Files.delete(worktree.resolve(".git"));
 			Path backlink = project.resolve(".git/worktrees/worktree/gitdir");
 			switch (replacement)
@@ -288,7 +288,7 @@ public final class GitWorktreeRegistrarTest
 			GitWorktreeRegistrar registrar = new GitWorktreeRegistrar(Yielding.fileReplacer());
 			registrar.add(project, campaign);
 			Path other = root.resolve("other");
-			Git git = new Git(project);
+			Git git = GitWorkTrees.inTestRepository(project);
 			git.run("worktree", "add", "--detach", other.toString(), "HEAD");
 			git.run("worktree", "lock", other.toString());
 			Files.delete(worktree.resolve(".git"));
@@ -317,7 +317,7 @@ public final class GitWorktreeRegistrarTest
 			Path worktree = GitWorktreeRegistrar.worktreeOf(campaign);
 			GitWorktreeRegistrar registrar = new GitWorktreeRegistrar(Yielding.fileReplacer());
 			registrar.add(project, campaign);
-			new Git(project).run("worktree", "lock", worktree.toString());
+			GitWorkTrees.inTestRepository(project).run("worktree", "lock", worktree.toString());
 			TemporaryDirectories.deleteRecursively(worktree);
 
 			registrar.remove(project, campaign);
@@ -340,14 +340,14 @@ public final class GitWorktreeRegistrarTest
 			Path root = cleanup.add(Files.createTempDirectory("cat-registrar-"));
 			Path project = GitWorkTrees.create(root.resolve("project"));
 			// A Git system configuration, as on GitHub's Windows runners, can check files out with CRLF line endings
-			new Git(project).run("config", "core.autocrlf", "false");
+			GitWorkTrees.inTestRepository(project).run("config", "core.autocrlf", "false");
 			Files.writeString(project.resolve("tracked.txt"), "committed\n", UTF_8);
 			GitWorkTrees.recordFiles(project);
 			Path campaign = campaign(project);
 			Path victim = Files.createDirectory(root.resolve("victim"));
 			Files.writeString(victim.resolve("tracked.txt"), "victim\n", UTF_8);
 			// The main worktree's own configuration overrides the shared value, which Git applies to a linked worktree
-			Git git = new Git(project);
+			Git git = GitWorkTrees.inTestRepository(project);
 			git.run("config", "extensions.worktreeConfig", "true");
 			git.run("config", "--worktree", "core.worktree", project.toString());
 			git.run("config", "core.worktree", victim.toString());
@@ -537,7 +537,7 @@ public final class GitWorktreeRegistrarTest
 			GitWorktreeRegistrar registrar = new GitWorktreeRegistrar(Yielding.fileReplacer());
 			registrar.add(project, campaign);
 			Path other = root.resolve("other");
-			new Git(project).run("worktree", "add", "--detach", other.toString(), "HEAD");
+			GitWorkTrees.inTestRepository(project).run("worktree", "add", "--detach", other.toString(), "HEAD");
 			Path dotGit = GitWorktreeRegistrar.worktreeOf(campaign).resolve(".git");
 			Files.delete(dotGit);
 			Files.createSymbolicLink(dotGit, other.resolve(".git"));
@@ -567,7 +567,7 @@ public final class GitWorktreeRegistrarTest
 			GitWorktreeRegistrar registrar = new GitWorktreeRegistrar(Yielding.fileReplacer());
 			registrar.add(project, campaign);
 			Path other = root.resolve("other");
-			new Git(project).run("worktree", "add", "--detach", other.toString(), "HEAD");
+			GitWorkTrees.inTestRepository(project).run("worktree", "add", "--detach", other.toString(), "HEAD");
 			Files.move(other, root.resolve("unmounted"));
 
 			apply(change, registrar, project, campaign);
@@ -853,7 +853,7 @@ public final class GitWorktreeRegistrarTest
 	 */
 	private static long registeredWorktrees(Path project) throws IOException
 	{
-		List<String> lines = new Git(project).lines("worktree", "list", "--porcelain");
+		List<String> lines = GitWorkTrees.inTestRepository(project).lines("worktree", "list", "--porcelain");
 		return lines.stream().filter(line -> line.startsWith("worktree ")).count();
 	}
 
