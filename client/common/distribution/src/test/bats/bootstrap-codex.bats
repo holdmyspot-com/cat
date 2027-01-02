@@ -402,7 +402,7 @@ replace_codex_program()
 	local planted="${TEST_ROOT}/planted"
 	plant_programs "${planted}" printf
 
-	run env PATH="${planted}" "${BASH}" -c 'enable -n printf; . "$0"' "${plugin}/hooks/post-tool-use.sh" \
+	run env -u BASH_ENV PATH="${planted}" "${BASH}" -c 'enable -n printf; . "$0"' "${plugin}/hooks/post-tool-use.sh" \
 		<<< "${PART_EVENT}"
 
 	[ ! -e "${planted}/ran" ]

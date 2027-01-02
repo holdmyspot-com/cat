@@ -153,7 +153,7 @@ printf "[%s]\n" "$@"'
 	local planted="${TEST_ROOT}/planted"
 	plant_programs "${planted}" printf
 
-	run --separate-stderr env PATH="${planted}" "${BASH}" -c 'enable -n printf; . "$0"' "${PLUGIN}/bin/installer"
+	run --separate-stderr env -u BASH_ENV PATH="${planted}" "${BASH}" -c 'enable -n printf; . "$0"' "${PLUGIN}/bin/installer"
 
 	[ ! -e "${planted}/ran" ]
 	[ "${status}" -eq 3 ]
