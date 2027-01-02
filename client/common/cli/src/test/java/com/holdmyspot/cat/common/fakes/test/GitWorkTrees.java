@@ -1,6 +1,7 @@
 package com.holdmyspot.cat.common.fakes.test;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
+import static java.nio.file.StandardOpenOption.APPEND;
 
 import com.holdmyspot.cat.common.CodeLoadingVariables;
 import com.holdmyspot.cat.common.SessionIgnore;
@@ -19,9 +20,26 @@ import java.util.Map;
  * {@link #create(Path)} runs {@code git init}. {@link #ignoring(Path)} and {@link #notIgnoring(Path)} write the
  * files that {@code git init --quiet} writes and Git needs to recognize a work tree, which is much faster, so that a
  * test that starts Git in the work tree or answers for Git as {@link GitProjects} does does not run {@code git init}.
+ * <p>
+ * The configuration of each repository that this class creates or records files in turns off the maintenance and
+ * garbage collection that Git starts on its own. A commit that this class makes, and a command that the Git which
+ * {@link #inTestRepository(Path)} returns runs, start neither in any repository.
  */
 public final class GitWorkTrees
 {
+	/**
+	 * The sections that, in a repository's configuration file, turn off the maintenance and garbage collection that Git
+	 * starts on its own, such as after a commit. Git can run them in the background, where they change the repository's
+	 * files after the command that started them has returned, so that a test that then compares or deletes those files
+	 * fails on some runs.
+	 */
+	public static final String MAINTENANCE_OFF_CONFIG = """
+		[maintenance]
+			auto = false
+		[gc]
+			auto = 0
+		""";
+
 	/**
 	 * Where {@link GitWorkTrees#hold} leaves a file in a repository, each a place that the files of the current commit
 	 * do not show.
@@ -71,6 +89,7 @@ public final class GitWorkTrees
 		git.run("config", "user.name", "Test");
 		git.run("config", "user.email", "test@example.com");
 		git.run("config", "commit.gpgsign", "false");
+		disableMaintenance(git);
 		return project;
 	}
 
@@ -86,9 +105,25 @@ public final class GitWorkTrees
 	{
 		Git git = new Git(project);
 		git.run("init", "--quiet");
+		disableMaintenance(git);
 		git.run("add", "--all");
 		commit(project, "Recorded files");
 		return project;
+	}
+
+	/**
+	 * Turns off, in a repository's configuration, the maintenance and garbage collection that Git starts on its own. A
+	 * repository that holds the settings already keeps one value of each.
+	 *
+	 * @param git the repository's Git
+	 * @throws IOException if the configuration cannot be written
+	 */
+	private static void disableMaintenance(Git git) throws IOException
+	{
+		// Appending MAINTENANCE_OFF_CONFIG could give a setting a second value, and then CAT, which sets both settings in
+		// a repository that it configures, would fail: git config refuses to replace a setting that has two values
+		git.run("config", "maintenance.auto", "false");
+		git.run("config", "gc.auto", "0");
 	}
 
 	/**
@@ -167,15 +202,21 @@ public final class GitWorkTrees
 	}
 
 	/**
-	 * Returns Git for a repository that only a test has written. It runs every subcommand, such as {@code cat-file}, and
-	 * reads no system or user configuration.
+	 * Returns Git for a repository that only a test has written. It runs every subcommand, such as {@code cat-file},
+	 * reads no system or user configuration, and starts no maintenance or garbage collection on its own, whatever the
+	 * repository's configuration holds.
 	 *
 	 * @param workTree the repository's work tree
 	 * @return Git for the repository
 	 */
 	public static Git inTestRepository(Path workTree)
 	{
-		return Git.inCatRepository(workTree, Map.of("GIT_CONFIG_NOSYSTEM", "1"), CodeLoadingVariables::start);
+		// Git receives these variables and none of the test JVM's, so the variables by which the build turns maintenance
+		// off in test JVMs do not reach it. Given here, both settings have the precedence of -c, above the repository's
+		// configuration
+		return Git.inCatRepository(workTree, Map.of("GIT_CONFIG_NOSYSTEM", "1", "GIT_CONFIG_COUNT", "2",
+			"GIT_CONFIG_KEY_0", "maintenance.auto", "GIT_CONFIG_VALUE_0", "false",
+			"GIT_CONFIG_KEY_1", "gc.auto", "GIT_CONFIG_VALUE_1", "0"), CodeLoadingVariables::start);
 	}
 
 	/**
@@ -314,12 +355,13 @@ public final class GitWorkTrees
 		Path noExcludes = Files.writeString(git.resolve("no-excludes"), "", UTF_8);
 		// A quoted configuration value escapes each backslash and double quote, which a Windows path holds
 		String excludes = noExcludes.toString().replace("\\", "\\\\").replace("\"", "\\\"");
-		Files.writeString(git.resolve("config"), "[core]\n\texcludesFile = \"" + excludes + "\"\n", UTF_8);
+		Files.writeString(git.resolve("config"), "[core]\n\texcludesFile = \"" + excludes + "\"\n", UTF_8, APPEND);
 		return project;
 	}
 
 	/**
-	 * Writes the files that make a directory a Git work tree with no commits and an empty exclude file.
+	 * Writes the files that make a directory a Git work tree with no commits, an empty exclude file and a configuration
+	 * that holds {@link #MAINTENANCE_OFF_CONFIG}.
 	 *
 	 * @param project the work tree's directory, which is created if absent
 	 * @return the work tree's {@code .git} directory
@@ -332,6 +374,7 @@ public final class GitWorkTrees
 		Files.createDirectories(git.resolve("refs"));
 		Files.createDirectories(git.resolve("info"));
 		Files.writeString(git.resolve("HEAD"), "ref: refs/heads/main\n", UTF_8);
+		Files.writeString(git.resolve("config"), MAINTENANCE_OFF_CONFIG, UTF_8);
 		return git;
 	}
 }

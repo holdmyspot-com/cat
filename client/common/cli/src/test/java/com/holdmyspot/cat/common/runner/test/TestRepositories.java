@@ -23,7 +23,8 @@ final class TestRepositories
 
 	/**
 	 * Makes a project a repository with one commit of its files, whose configuration owns every setting that a global
-	 * configuration could change, and which ignores CAT's session directories.
+	 * configuration could change and turns off the maintenance that Git starts on its own, and which ignores CAT's
+	 * session directories.
 	 *
 	 * @param project    the project
 	 * @param noExcludes an empty file that the repository names as its excludes file, outside the project
@@ -48,7 +49,7 @@ final class TestRepositories
 			[core]
 				excludesFile = "%s"
 				autocrlf = false
-			""".formatted(excludes), StandardCharsets.UTF_8, StandardOpenOption.APPEND);
+			""".formatted(excludes) + GitWorkTrees.MAINTENANCE_OFF_CONFIG, StandardCharsets.UTF_8, StandardOpenOption.APPEND);
 		Files.writeString(project.resolve(".gitignore"), "/.cat/sessions/\n");
 		git.run("add", "--all");
 		GitWorkTrees.commit(project, "initial");
