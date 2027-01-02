@@ -148,6 +148,7 @@ Answered by the user on 2026-12-29:
 - A helper that names by a relative path a key in a project subfolder is refused when the requester or the new session
 	is sandboxed (D375). Planned.
 - No interim release is published until the key helper work is merged; then ask the user again (§9). The interim releases that carry the security fixes, a small one first, do not wait for it (user rulings, 2027-01-01).
+- The small security release takes no newly found holes (user ruling, 2027-01-02). It ships what is on `v1.0`, the fix that puts Codex's prompt optimizer back inside the sandbox, the fix that stops a sandboxed session from getting an unsandboxed one started through another session's request folder, and the other fixes finished or being coded on 2027-01-02: session start runs no Git, the refused resume race, and the installer's check of the harness program. Every other open hole goes to the next release, including the work items whose **Release** line names the small release, and the small release's notes name it.
 - A project's or local `.claude` settings that set another credential command refuse a launch, as `apiKeyHelper` does;
   `customHeadersHelper` does not (D383). Implemented.
 - `repoint-cat-paths` also skips folders whose names end in `-reports` or `-results` (D384, WI-455). Implemented.
@@ -15327,10 +15328,11 @@ items below cite.
 ### WI-583 — URGENT: CAT creates and deletes probe files only in its own configuration folder
 
 - **Outcome:** R-I349, D428. A probe file is the small file with which a command shows that no sandbox confines it.
-- **Problem (medium; read from code, not run):**
+- **Problem (high; read from code, not run):**
   - The hook deletes `plugins/data/cat-cat/sandbox-probes/<id>` by path below the folder that `session.json` names
-    (`SessionDirectory` 1117-1134). A session can swap a part of that path between the check and the deletion, so the hook
-    deletes a folder elsewhere.
+    (`SessionDirectory` 1117-1134). A session can swap a part of that path between the check and the deletion, also a
+    subfolder during the walk, so the hook deletes the contents of any folder that the user can delete from, such as
+    `~/.claude`, on Linux too. A test must swap a subfolder during the walk, not only a parent before it.
   - The request server's `SandboxProbes.recreate` (114) and `discard` (196) also delete by path.
   - A command outside the sandbox creates its probe file in the folder that `session.json` names, and takes from that file
     whether its harness runs the optimizer outside the sandbox (`SandboxProbes.stamp`, 259-270).
